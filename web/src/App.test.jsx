@@ -77,16 +77,14 @@ describe("App", () => {
     expect(screen.queryByTestId("mode-modal")).toBeNull();
   });
 
-  it("shows the MOCK modal while /api/info is pending, and when it fails", async () => {
+  it("shows no modal while /api/info is pending, and none when it fails: the mode is not known, so neither word is shown", async () => {
     const base = globalThis.fetch;
     for (const info of [() => new Promise(() => {}), async () => { throw new TypeError("network down"); }]) {
       sessionStorage.clear();
       vi.stubGlobal("fetch", vi.fn((url, init) => (url === "/api/info" ? info() : base(url, init))));
       await ready();
-      const modal = await screen.findByTestId("mode-modal");
-      expect(modal).toHaveAttribute("data-mode", "mock");
-      expect(modal).toHaveTextContent(/No tenant, no network, no credentials/);
-      expect(modal).not.toHaveTextContent("Hosted");
+      await new Promise((r) => setTimeout(r, 100));
+      expect(screen.queryByTestId("mode-modal")).toBeNull();
       cleanup();
     }
   });
@@ -106,14 +104,13 @@ describe("App", () => {
     INFO = { mode: "local", hosted: false, banner: null };
   });
 
-  it("a lab that comes up in Real mode shows REAL once /api/info answers, even after the pending MOCK was dismissed", async () => {
+  it("a lab that comes up in Real mode shows no modal until /api/info answers (no MOCK flash), then REAL", async () => {
     INFO = { mode: "local", hosted: false, banner: null, source: "real", realAvailable: true };
     const base = globalThis.fetch;
     let release; const gate = new Promise((r) => { release = r; });
     vi.stubGlobal("fetch", vi.fn(async (url, init) => { if (url === "/api/info") await gate; return base(url, init); }));
     await ready();
-    expect((await screen.findByTestId("mode-modal")).getAttribute("data-mode")).toBe("mock");
-    fireEvent.click(screen.getByTestId("mode-modal-ok"));
+    await new Promise((r) => setTimeout(r, 100));
     expect(screen.queryByTestId("mode-modal")).toBeNull();
     release();
     await waitFor(() => expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "real"));

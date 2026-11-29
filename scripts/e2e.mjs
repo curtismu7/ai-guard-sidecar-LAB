@@ -61,6 +61,8 @@ try {
   check((await page.getByTestId('mode-modal').count()) === 0, 'Got it closes the modal');
   await page.reload();
   await page.getByTestId('mode-badge').waitFor();
+  await page.waitForLoadState('networkidle'); // the modal appears only once /api/info has answered
+  await page.waitForTimeout(500);
   check((await page.getByTestId('mode-modal').count()) === 0, 'a same-session reload does not show the modal again');
   const badge = await page.getByTestId('mode-badge').innerText();
   check(/DEMO/.test(badge) && /STAND-IN/.test(badge) && /UNVERIFIED/.test(badge), 'header shows DEMO, STAND-IN and UNVERIFIED badges');

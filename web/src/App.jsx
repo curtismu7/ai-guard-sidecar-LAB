@@ -33,7 +33,7 @@ const readTheme = () => {
 const MAX_TEXT = 4000;
 // The release banner: every product claim about the H2 2026 release is Ping's, and not checked on our tenant.
 const RELEASE_BANNER = "Ping release claim, UNVERIFIED on our tenant";
-// The Real-or-mock modal's lines (it replaced the simulation banner). The hosted build is Mock only and has its own Mock line; until /api/info answers, or if it fails, the local Mock line shows.
+// The Real-or-mock modal's lines (it replaced the simulation banner). The hosted build is Mock only and has its own Mock line; until /api/info answers, or if it fails, the mode is not known and nothing shows (mode={null}).
 const MODE_LINES = {
   mock: "Everything on this page is simulated: the mock gateway sends text to the embedded stand-in sidecar, a deterministic keyword stand-in and not a real classifier. No tenant, no network, no credentials.",
   hosted: "Hosted and simulated: every decision here is synthetic and the detector is a deterministic keyword stand-in, not a real classifier. No tenant, no network, no credentials. Your workspace is private to this browser tab and held in memory only.",
@@ -296,7 +296,7 @@ export default function App() {
           )}
         </section>
       </main>
-      <ModeModal mode={info?.source === "real" && !info.hosted ? "real" : "mock"} lines={{ mock: info?.hosted ? MODE_LINES.hosted : MODE_LINES.mock, real: MODE_LINES.real }} storageKey="ai-guard-sidecar-mode" />
+      <ModeModal mode={info ? (info.source === "real" && !info.hosted ? "real" : "mock") : null} lines={{ mock: info?.hosted ? MODE_LINES.hosted : MODE_LINES.mock, real: MODE_LINES.real }} storageKey="ai-guard-sidecar-mode" />
     </>
   );
 }
