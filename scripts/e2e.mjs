@@ -18,6 +18,7 @@ const shots = process.env.E2E_SHOTS || path.join(root, '.data', 'e2e-screenshots
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 let failures = 0;
 const check = (ok, what) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); if (!ok) failures += 1; };
+const expectHidden = async (locator, what) => check(await locator.evaluateAll((els) => els.every((e) => e.getBoundingClientRect().width === 0 && e.getBoundingClientRect().height === 0)), what);
 
 const port = Number(process.env.E2E_PORT) || 6520;
 if (port < 6500 || port > 6548) { console.error('E2E_PORT must be inside 6500-6548'); process.exit(2); }
@@ -34,7 +35,7 @@ fs.mkdirSync(shots, { recursive: true });
 const scenarioList = (await (await fetch(`${base}/api/scenarios`)).json()).scenarios;
 const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || undefined });
 try {
-  const page = await browser.newPage({ viewport: { width: 1360, height: 900 }, colorScheme: 'light' });
+  const page = await browser.newPage({ viewport: { width: 1800, height: 900 }, colorScheme: 'light' });
   const external = []; const errors = []; const dialogs = []; const refused = [];
   page.on('request', (r) => { if (!r.url().startsWith(base) && !/^(data|blob):/.test(r.url())) external.push(r.url()); });
   page.on('pageerror', (e) => errors.push(e.message));
@@ -44,7 +45,15 @@ try {
   const shot = (name) => page.screenshot({ path: path.join(shots, `${name}.png`), fullPage: true });
   const active = () => page.evaluate(() => { const e = document.activeElement; const lab = e?.labels?.[0]?.textContent?.trim().slice(0, 40); return `${e?.tagName}|${e?.getAttribute('aria-label') || e?.id || ''}|${lab || (e?.textContent || '').trim().slice(0, 40)}`; });
   const noOverflow = async (label) => check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `no horizontal page scroll: ${label}`);
-  const headerFits = async (label) => check(await page.evaluate(() => [...document.querySelectorAll('header *')].every((e) => getComputedStyle(e).display === 'none' || (e.getBoundingClientRect().left >= 0 && e.getBoundingClientRect().right <= innerWidth + 1))), `header controls fit: ${label}`);
+  const headerFits = async (label) => check(await page.evaluate(() => {
+    const controls = [...document.querySelectorAll('header.shell-bar button, header.shell-bar a, header.shell-bar [role="tab"]')].filter((e) => e.getBoundingClientRect().width && !e.closest('.sheet'));
+    const rects = controls.map((e) => ({ name: e.textContent.trim(), box: e.getBoundingClientRect() }));
+    return document.querySelector('header.shell-bar').getBoundingClientRect().height <= 64 && rects.every((a, i) => a.box.left >= 0 && a.box.right <= innerWidth + 1 && rects.slice(i + 1).every((b) => a.box.right <= b.box.left || b.box.right <= a.box.left || a.box.bottom <= b.box.top || b.box.bottom <= a.box.top));
+  }), `header height and controls fit without overlap: ${label}`);
+  const phoneNavIsScoped = async () => {
+    check(await page.locator('.top-menu__row > .shell-bar__nav').evaluate((e) => getComputedStyle(e).display === 'none'), 'phone bar hides its destination copy');
+    check(await page.locator('header.shell-bar').evaluate((e) => e.getBoundingClientRect().height <= 64), 'phone header stays at most 64px');
+  };
   const pick = (title) => page.locator('label.pick', { hasText: title }).first().click();
   const runPicked = async () => {
     const before = (await page.getByTestId('status').textContent()) + Date.now();
@@ -54,15 +63,17 @@ try {
   };
   const recorded = async () => (await page.getByTestId('recorded').innerText());
 
-  await page.goto(`${base}/`);
+  await page.route('**/api/shelf', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ shelfUrl: 'https://shelf.example', demos: [{ id: 'ai-guard-sidecar', verification: { status: 'in-progress', label: 'In progress', note: 'mock production evidence' } }] }) }));
+  await page.goto(`${base}/?from=customer-agent&uc=UC-LEARN11`);
   // The Real-or-mock modal opens first (it sits over the page, so close it before the walk clicks anything).
   await page.getByTestId('mode-modal').waitFor();
   check((await page.getByTestId('mode-modal').getAttribute('data-mode')) === 'mock' && /MOCK/.test(await page.getByTestId('mode-modal').innerText()), 'the page opens on the MOCK modal');
   check((await page.locator('.banner, [data-testid=sim-banner]').count()) === 0, 'the old simulation banner is gone');
+  await page.setViewportSize({ width: 1800, height: 900 });
   await page.getByTestId('mode-modal-ok').click();
   check((await page.getByTestId('mode-modal').count()) === 0, 'Got it closes the modal');
   await page.reload();
-  await page.getByTestId('mode-badge').waitFor();
+  await page.getByTestId('mode-badge').waitFor({ state: 'attached' });
   await page.waitForLoadState('networkidle'); // the modal appears only once /api/info has answered
   await page.waitForTimeout(500);
   check((await page.getByTestId('mode-modal').count()) === 0, 'a same-session reload does not show the modal again');
@@ -79,9 +90,29 @@ try {
     await page.setViewportSize({ width, height: 800 });
     await noOverflow(`${width}px initial demo`);
     await headerFits(`${width}px initial demo`);
+    const compact = width < 932; // the 32px page gutter leaves the shell below 900px at a 932px viewport.
+    const destinations = page.locator('.top-menu__row > .shell-bar__nav [role="tab"]');
+    if (compact) await expectHidden(destinations, `the compact bar has no hidden-in-flow destinations: ${width}px`);
+    else check(await destinations.evaluateAll((tabs) => tabs.length === 2 && tabs.every((tab) => tab.getBoundingClientRect().width > 0 && tab.getBoundingClientRect().height > 0 && !tab.closest('[hidden]'))), `both bar destinations remain visible: ${width}px`);
+    if (compact) {
+      await page.getByTestId('menu-button').click();
+      const sheet = page.getByTestId('menu-sheet');
+      check(await sheet.getByRole('tab').count() === 2, `compact sheet exposes both destinations: ${width}px`);
+      check(await sheet.getByRole('button', { name: 'Back to Customer Agent LAB', exact: true }).isVisible(), `Return remains reachable in the sheet: ${width}px`);
+      check(await sheet.getByRole('link', { name: 'Shelf', exact: true }).isVisible(), `Shelf remains reachable in the sheet: ${width}px`);
+      check(await sheet.locator('.verify').isVisible(), `Verify remains reachable in the sheet: ${width}px`);
+      await page.keyboard.press('Escape');
+    } else {
+      check(await page.locator('.top-menu__extra .return-link').isVisible(), `Return remains in the bar: ${width}px`);
+      check(await page.getByTestId('shelf-link').isVisible(), `Shelf remains in the bar: ${width}px`);
+      check(await page.locator('.top-menu__extra .verify').isVisible(), `Verify remains in the bar: ${width}px`);
+    }
   }
   await page.setViewportSize({ width: 1360, height: 900 });
 
+  // Start keyboard traversal from a fresh page, not from a now-hidden compact control.
+  await page.reload();
+  await page.getByLabel('Prompt sent by the client').waitFor();
   // Keyboard only: collect the tab stops (with some text typed, so Run my text is enabled).
   const stops = [];
   await page.keyboard.press('Tab');
@@ -235,7 +266,7 @@ try {
   await page.getByTestId('view-theme-dark').click();
   await page.getByTestId('view-font-L').click();
   await page.reload();
-  await page.getByTestId('mode-badge').waitFor();
+  await page.getByTestId('mode-badge').waitFor({ state: 'attached' });
   await page.getByLabel('Prompt sent by the client').waitFor();
   check(await page.getByTestId('view-font-L').count() === 0, 'View starts closed after reload');
   await page.getByTestId('view-menu').click();
@@ -254,8 +285,20 @@ try {
   await noOverflow('390px dark');
   await headerFits('390px dark');
   await shot('5-phone-dark');
+  await phoneNavIsScoped();
   await page.getByTestId('menu-button').click();
   const sheet = page.getByTestId('menu-sheet');
+  check(await page.locator('[id]').evaluateAll((els) => new Set(els.map((e) => e.id)).size === els.length), 'compact sheet has no duplicate DOM IDs');
+  check(await sheet.getByRole('link', { name: 'Shelf', exact: true }).isVisible(), 'phone sheet shows the shelf link');
+  check(await sheet.getByText('In progress', { exact: true }).isVisible(), 'phone sheet reaches the non-empty Verify mark');
+  check(await sheet.getByRole('button', { name: 'Back to Customer Agent LAB' }).isVisible(), 'phone sheet reaches the header Back control');
+  check(await sheet.getByTestId('sheet-font-L').isVisible(), 'phone sheet carries the compact navigation tools');
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await page.getByTestId('menu-sheet').waitFor({ state: 'detached' });
+  check(await page.getByTestId('menu-button').getAttribute('aria-expanded') === 'false', 'resizing to desktop dismisses the compact sheet');
+  check(await page.locator('header [role="tab"]:visible').count() === 2, 'desktop exposes exactly one visible copy of both destinations');
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.getByTestId('menu-button').click();
   await sheet.getByRole('tab', { name: 'AIGuard data protection' }).waitFor();
   await sheet.getByTestId('sheet-font-L').click();
   check(await sheet.getByTestId('sheet-font-L').getAttribute('aria-pressed') === 'true', 'phone menu reaches text size');

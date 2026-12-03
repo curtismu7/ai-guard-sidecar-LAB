@@ -1,6 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import ShelfLink from "./components/ShelfLink.jsx";
-import VerifyMark from "./components/VerifyMark.jsx";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import VerifyMark, { VerifyBadge } from "./components/VerifyMark.jsx";
 // Opened from Customer Agent LAB (UC-LEARN11 routes here): strip + header Back only; no scenario or vertical is preselected.
 import ReturnLink from "./return-link/ReturnLink.jsx";
 import * as api from "./lib/api.js";
@@ -44,7 +43,14 @@ const TABS = [["demo", "Sidecar demo"], ["h2", "AIGuard data protection"]];
 const FONT_KEY = "ai-guard-font";
 const readFont = () => { try { return ["S", "M", "L"].includes(localStorage.getItem(FONT_KEY)) ? localStorage.getItem(FONT_KEY) : "M"; } catch { return "M"; } };
 
+function AppLinks({ shelf }) {
+  return <span className="app-header-links--bar"><ReturnLink app="ai-guard-sidecar" variant="header" /><VerifyBadge mark={shelf?.demos?.find((demo) => demo.id === "ai-guard-sidecar")?.verification} note={false} /></span>;
+}
+
 function Navigation({ tab, onSelect }) {
+  const root = useRef(null);
+  const [compact, setCompact] = useState(false);
+  useLayoutEffect(() => { setCompact(Boolean(root.current?.closest(".sheet"))); }, []);
   const choose = (next) => { onSelect(next); /* The wrapper closes the phone copy after selection. */ };
   const onKeyDown = (event, id) => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
@@ -54,8 +60,9 @@ function Navigation({ tab, onSelect }) {
     choose(TABS[next][0]);
     event.currentTarget.parentElement.querySelectorAll('[role="tab"]')[next]?.focus();
   };
-  return <nav className="shell-bar__nav" aria-label="Views"><div role="tablist" aria-label="Views">
-    {TABS.map(([id, label]) => <a key={id} href={`#${id}`} id={`tab-${id}`} data-testid={`tab-${id}`} role="tab" aria-selected={tab === id} aria-controls={`panel-${id}`} aria-current={tab === id ? "page" : undefined} tabIndex={tab === id ? 0 : -1}
+  return <nav ref={root} className={compact ? "shell-bar__nav sheet-views" : "shell-bar__nav"} aria-label="Views">
+    <div role="tablist" aria-label="Views">
+    {TABS.map(([id, label]) => <a key={id} href={`#${id}`} id={`${compact ? "sheet-" : ""}tab-${id}`} data-testid={`${compact ? "sheet-" : ""}tab-${id}`} role="tab" aria-selected={tab === id} aria-controls={`panel-${id}`} aria-current={tab === id ? "page" : undefined} tabIndex={compact || tab === id ? 0 : -1}
       onClick={(event) => { if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return; event.preventDefault(); choose(id); }} onKeyDown={(event) => onKeyDown(event, id)}>{label}</a>)}
   </div></nav>;
 }
@@ -68,6 +75,7 @@ export default function App() {
   const [fault, setFault] = useState({ mode: "none", delayMs: 0 });
   const [standIn, setStandIn] = useState(null);
   const [decisions, setDecisions] = useState([]);
+  const [shelf, setShelf] = useState(null);
   const [selected, setSelected] = useState("benign");
   const [custom, setCustom] = useState({ requestText: "", upstreamText: "", caller: "" });
   const [result, setResult] = useState(null);
@@ -104,6 +112,8 @@ export default function App() {
     api.getScenarios().then((s) => setScenarios(s.scenarios)).catch(fail);
     loadConfig(); refreshStandIn(); refreshDecisions();
     api.getInfo().then(setInfo).catch(() => setInfo(null));
+    fetch("/api/shelf", { headers: { Accept: "application/json", "X-Workspace-Id": getWorkspaceId() } })
+      .then((r) => (r.ok ? r.json() : null)).then(setShelf).catch(() => setShelf(null));
   }, [loadConfig, refreshStandIn, refreshDecisions]);
 
   // Switching Mock/Real changes which sidecar every call goes to, so everything shown is loaded again.
@@ -203,7 +213,7 @@ export default function App() {
           {info?.source === "real"
             ? <span className="shell-badge shell-badge--real" data-testid="source-badge">Real<span className="sr-only">: calls go to the configured sidecar</span></span>
             : <span className="shell-badge" data-testid="source-badge">Mock<span className="sr-only">: in-process stand-in sidecar, nothing real is contacted</span></span>}
-          <span className="badges" data-testid="mode-badge"><Demo /><StandIn /><Unverified /></span>
+          <span className="badges shell-provenance" data-testid="mode-badge"><Demo /><StandIn /><Unverified /></span>
         </span>
         <CompactTopMenu
           mode={{ value: info?.source === "real" ? "real" : "mock", onChange: onSelectMode, realAvailable: info ? info.realAvailable === true : null, realHint: info?.realReason }}
@@ -214,13 +224,18 @@ export default function App() {
           version={info?.version || null}
           onReset={doReset}
           talkTrack={{ active: showTalk, onToggle: () => setShowTalk((v) => !v) }}
-          extra={<><ReturnLink app="ai-guard-sidecar" variant="header" /><ShelfLink headers={() => ({ "X-Workspace-Id": getWorkspaceId() })} /><VerifyMark id="ai-guard-sidecar" headers={() => ({ "X-Workspace-Id": getWorkspaceId() })} /></>}
+          shelfUrl={shelf?.shelfUrl}
+          extra={<><ReturnLink app="ai-guard-sidecar" variant="header" /><span data-testid="verify-mark"><VerifyMark id="ai-guard-sidecar" headers={() => ({ "X-Workspace-Id": getWorkspaceId() })} /></span></>}
         >
-          <Navigation tab={tab} onSelect={setTab} />
+          <>
+            <Navigation tab={tab} onSelect={setTab} />
+            <AppLinks shelf={shelf} />
+          </>
         </CompactTopMenu>
       </header>
       <main id="main" tabIndex={-1}>
         <ReturnLink app="ai-guard-sidecar" />
+        <span className="badges page-provenance" aria-label="Demo and detector disclosure"><Demo /><StandIn /><Unverified /></span>
         <h1 className="sr-only">{tab === "h2" ? "AIGuard data protection" : "AI Guard Sidecar demo"}</h1>
         <p role="note" className="release-banner" data-testid="release-banner">{RELEASE_BANNER}</p>
         <section id="panel-demo" role="tabpanel" aria-labelledby="tab-demo" hidden={tab !== "demo"}>

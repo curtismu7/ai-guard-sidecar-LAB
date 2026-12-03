@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import React from "react";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App.jsx";
@@ -24,13 +24,14 @@ const STAND_IN = { notice: "A deterministic keyword stand-in.", limits: [
 ] };
 
 let INFO = { mode: "local", hosted: false, banner: null };
-let calls; let runs;
+let calls; let runs; let mediaListeners; let mediaMatches;
 beforeEach(() => {
   sessionStorage.clear(); // the modal is shown once per mode per session
   setJsonView("raw"); // the Form | JSON choice is shared module state; these tests read the JSON text
   calls = []; runs = { benign: [benignRun()], "direct-injection": [injectionRun()], "outage-502": [outageRun(true), outageRun(false)] };
   document.documentElement.removeAttribute("data-theme");
-  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  mediaListeners = []; mediaMatches = false;
+  vi.stubGlobal("matchMedia", () => ({ get matches() { return mediaMatches; }, addEventListener(type, fn) { if (type === "change") mediaListeners.push(fn); }, removeEventListener() {} }));
   vi.stubGlobal("fetch", vi.fn(async (url, init = {}) => {
     const method = init.method || "GET"; const body = init.body ? JSON.parse(init.body) : undefined;
     calls.push({ url, method, body, headers: init.headers });
@@ -42,6 +43,7 @@ beforeEach(() => {
     if (url === "/api/mode") { INFO = { ...INFO, source: body.source }; return ok(INFO); }
     if (url === "/api/stand-in") return ok(STAND_IN);
     if (url === "/api/decisions") return ok({ count: 0, decisions: [] });
+    if (url === "/api/shelf") return ok({ shelfUrl: "https://shelf.example", demos: [{ id: "ai-guard-sidecar", verification: { status: "in-progress", label: "In progress", note: "mock evidence" } }] });
     if (url === "/api/fault") return ok({ fault: body });
     if (url === "/api/reset") return ok({ ok: true });
     if (url === "/api/run") {
@@ -169,8 +171,10 @@ describe("App", () => {
     const user = userEvent.setup();
     await ready();
     const header = document.querySelector("header.shell-bar");
-    const nav = within(header).getByRole("navigation", { name: "Views" });
+    const nav = within(header).getByTestId("tab-demo").closest("nav");
     expect(nav.parentElement).toHaveClass("top-menu__row");
+    expect(within(nav).getByRole("tab", { name: "Sidecar demo" })).toHaveAttribute("id", "tab-demo");
+    expect(within(nav).getAllByRole("tab")).toHaveLength(2);
     expect(within(nav).getByRole("tab", { name: "Sidecar demo" })).toHaveAttribute("aria-selected", "true");
     expect(within(nav).queryByText("H2 2026 release")).toBeNull();
     await user.click(within(nav).getByRole("tab", { name: "AIGuard data protection" }));
@@ -196,7 +200,15 @@ describe("App", () => {
     expect(within(sheet).getByRole("tab", { name: "AIGuard data protection" })).toBeInTheDocument();
     expect(within(sheet).getByTestId("sheet-font-L")).toBeInTheDocument();
     expect(within(sheet).getByRole("button", { name: "Reset" })).toBeInTheDocument();
-    await user.click(within(sheet).getByRole("tab", { name: "AIGuard data protection" }));
+    expect(await within(sheet).findByRole("link", { name: "Shelf" })).toBeInTheDocument();
+    expect(await within(sheet).findByText("In progress")).toBeInTheDocument();
+    expect(within(sheet).getByTestId("sheet-tab-h2")).toHaveRole("tab");
+    const ids = [...document.querySelectorAll("[id]")].map((e) => e.id);
+    expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
+    await act(async () => { mediaMatches = true; mediaListeners.forEach((fn) => fn({ matches: true })); });
+    expect(screen.queryByTestId("menu-sheet")).toBeNull();
+    await user.click(screen.getByTestId("menu-button"));
+    await user.click(within(screen.getByTestId("menu-sheet")).getByRole("tab", { name: "AIGuard data protection" }));
     expect(screen.queryByTestId("menu-sheet")).toBeNull();
     expect(screen.getByTestId("tab-h2")).toHaveAttribute("aria-selected", "true");
     await user.click(screen.getByTestId("menu-button"));

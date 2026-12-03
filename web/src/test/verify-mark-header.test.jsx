@@ -33,12 +33,13 @@ describe("verification mark in the header", () => {
   it("shows this lab's own mark beside the Shelf link, and no other lab's", async () => {
     shelf = { shelfUrl: "http://shelf.example", demos: [{ id: "other-lab", verification: mark("in-progress", "In progress") }, { id: "ai-guard-sidecar", verification: mark("verified", "Verified", { note: "Every scenario run on the mock" }) }] };
     render(<App />);
+    const desktop = within(document.querySelector("header.shell-bar .top-menu__extra"));
     const header = within(document.querySelector("header.shell-bar"));
-    expect(await header.findByText("Verified")).toBeInTheDocument();
+    expect(await desktop.findByText("Verified")).toBeInTheDocument();
     expect(header.getByRole("link", { name: "Shelf" })).toBeInTheDocument();
-    expect(header.queryByText("In progress")).toBeNull();
-    expect(document.querySelectorAll(".verify")).toHaveLength(1);
-    expect(header.getByText("Verified").closest(".verify")).toHaveAttribute("title", expect.stringContaining("Every scenario run on the mock"));
+    expect(desktop.queryByText("In progress")).toBeNull();
+    expect(document.querySelectorAll(".top-menu__extra .verify")).toHaveLength(1);
+    expect(desktop.getByText("Verified").closest(".verify")).toHaveAttribute("title", expect.stringContaining("Every scenario run on the mock"));
     expect(shelfCalls.every((c) => /^w-[0-9a-f]{12}$/.test(c.headers["X-Workspace-Id"]))).toBe(true); // the workspace header goes out on every /api/shelf call, as for ShelfLink
     expect(shelfCalls.length).toBeGreaterThanOrEqual(2);
   });
