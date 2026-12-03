@@ -8,7 +8,8 @@ import { buildSteps } from "./lib/model.js";
 import { Demo, StandIn, Unverified } from "./components/Badges.jsx";
 import Story from "./components/Story.jsx";
 import { setPresenter, initPresenter, presenterOn } from "./presenter.js";
-import TopMenu from "./top-menu/TopMenu.jsx";
+import CompactTopMenu from "./components/CompactTopMenu.jsx";
+import { applyFontSize } from "./top-menu/TopMenu.jsx";
 import Diagram from "./components/Diagram.jsx";
 import Exchange from "./components/Exchange.jsx";
 import Findings from "./components/Findings.jsx";
@@ -39,10 +40,29 @@ const MODE_LINES = {
   hosted: "Hosted and simulated: every decision here is synthetic and the detector is a deterministic keyword stand-in, not a real classifier. No tenant, no network, no credentials. Your workspace is private to this browser tab and held in memory only.",
   real: "Calls go to the external sidecar set by AI_GUARD_SIDECAR_URL, and the findings come from it. The gateway, its thresholds and the scenarios are still this demo's.",
 };
-const TABS = [["demo", "Sidecar demo"], ["h2", "H2 2026 release"]];
+const TABS = [["demo", "Sidecar demo"], ["h2", "AIGuard data protection"]];
+const FONT_KEY = "ai-guard-font";
+const readFont = () => { try { return ["S", "M", "L"].includes(localStorage.getItem(FONT_KEY)) ? localStorage.getItem(FONT_KEY) : "M"; } catch { return "M"; } };
+
+function Navigation({ tab, onSelect }) {
+  const choose = (next) => { onSelect(next); /* The wrapper closes the phone copy after selection. */ };
+  const onKeyDown = (event, id) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const i = TABS.findIndex(([key]) => key === id);
+    const next = event.key === "Home" ? 0 : event.key === "End" ? TABS.length - 1 : (i + (event.key === "ArrowRight" ? 1 : -1) + TABS.length) % TABS.length;
+    choose(TABS[next][0]);
+    event.currentTarget.parentElement.querySelectorAll('[role="tab"]')[next]?.focus();
+  };
+  return <nav className="shell-bar__nav" aria-label="Views"><div role="tablist" aria-label="Views">
+    {TABS.map(([id, label]) => <a key={id} href={`#${id}`} id={`tab-${id}`} data-testid={`tab-${id}`} role="tab" aria-selected={tab === id} aria-controls={`panel-${id}`} aria-current={tab === id ? "page" : undefined} tabIndex={tab === id ? 0 : -1}
+      onClick={(event) => { if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return; event.preventDefault(); choose(id); }} onKeyDown={(event) => onKeyDown(event, id)}>{label}</a>)}
+  </div></nav>;
+}
 
 export default function App() {
   const [theme, setTheme] = useState(readTheme);
+  const [fontSize, setFontSize] = useState(readFont);
   const [scenarios, setScenarios] = useState([]);
   const [config, setConfig] = useState(null);
   const [fault, setFault] = useState({ mode: "none", delayMs: 0 });
@@ -58,7 +78,9 @@ export default function App() {
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [info, setInfo] = useState(null);
-  const [tab, setTab] = useState("demo");
+  const [tab, setTab] = useState(() => { try { return window.location.hash === "#h2" ? "h2" : "demo"; } catch { return "demo"; } });
+  useEffect(() => { applyFontSize(fontSize); try { localStorage.setItem(FONT_KEY, fontSize); } catch { /* storage blocked */ } }, [fontSize]);
+  useEffect(() => { try { window.history.replaceState(null, "", `#${tab}`); } catch { /* local state is enough */ } }, [tab]);
   // Private keys made in the H2 tab live here, in memory only, so switching tabs does not lose them. Never sent, stored or logged.
   const [keyring, setKeyring] = useState([]);
   const [resetKey, setResetKey] = useState(0);
@@ -144,7 +166,7 @@ export default function App() {
     show(res, meta?.runs ?? [], res.title);
   });
   const runMine = () => guarded(async () => {
-    const c = { requestText: custom.requestText };
+    const c = { requestText: custom.requestText, failClosed: config.gateway.failClosed };
     if (custom.upstreamText) c.upstreamText = custom.upstreamText;
     if (custom.caller) c.caller = custom.caller;
     const res = await api.runCustom(c);
@@ -177,35 +199,31 @@ export default function App() {
       <header className="shell-bar">
         <span className="shell-brand">
           <span className="shell-logo" aria-hidden="true">AG</span>
-          <h1>AI Guard Sidecar</h1>
+          <span className="shell-name">AI Guard Sidecar</span>
           {info?.source === "real"
             ? <span className="shell-badge shell-badge--real" data-testid="source-badge">Real<span className="sr-only">: calls go to the configured sidecar</span></span>
             : <span className="shell-badge" data-testid="source-badge">Mock<span className="sr-only">: in-process stand-in sidecar, nothing real is contacted</span></span>}
           <span className="badges" data-testid="mode-badge"><Demo /><StandIn /><Unverified /></span>
         </span>
-        <nav className="shell-nav" aria-label="Views">
-          {TABS.map(([id, label]) => (
-            <button key={id} type="button" id={`tab-${id}`} aria-controls={`panel-${id}`} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)} data-testid={`tab-${id}`}>{label}</button>
-          ))}
-        </nav>
-        <TopMenu
+        <CompactTopMenu
           mode={{ value: info?.source === "real" ? "real" : "mock", onChange: onSelectMode, realAvailable: info ? info.realAvailable === true : null, realHint: info?.realReason }}
           theme={{ value: theme, onChange: setTheme }}
+          fontSize={{ value: fontSize, onChange: setFontSize }}
           present={{ active: presenterOn(), onToggle: () => setPresenter(!presenterOn()), label: "Present" }}
           help={{ onClick: () => setHelpOpen(true), title: "What this lab is, and what is simulated" }}
           version={info?.version || null}
           onReset={doReset}
           talkTrack={{ active: showTalk, onToggle: () => setShowTalk((v) => !v) }}
+          extra={<><ReturnLink app="ai-guard-sidecar" variant="header" /><ShelfLink headers={() => ({ "X-Workspace-Id": getWorkspaceId() })} /><VerifyMark id="ai-guard-sidecar" headers={() => ({ "X-Workspace-Id": getWorkspaceId() })} /></>}
         >
-          <ReturnLink app="ai-guard-sidecar" variant="header" />
-          <ShelfLink headers={() => ({ "X-Workspace-Id": getWorkspaceId() })} />
-          <VerifyMark id="ai-guard-sidecar" headers={() => ({ "X-Workspace-Id": getWorkspaceId() })} />
-        </TopMenu>
+          <Navigation tab={tab} onSelect={setTab} />
+        </CompactTopMenu>
       </header>
       <main id="main" tabIndex={-1}>
         <ReturnLink app="ai-guard-sidecar" />
+        <h1 className="sr-only">{tab === "h2" ? "AIGuard data protection" : "AI Guard Sidecar demo"}</h1>
         <p role="note" className="release-banner" data-testid="release-banner">{RELEASE_BANNER}</p>
-        <section id="panel-demo" aria-labelledby="tab-demo" hidden={tab !== "demo"}>
+        <section id="panel-demo" role="tabpanel" aria-labelledby="tab-demo" hidden={tab !== "demo"}>
         <ErrorBoundary resetKey={`${tab}-demo`}>
         <p className="lede">How an external guardrail sidecar plugs into an agent gateway. A mock gateway sends text to a stand-in sidecar over loopback HTTP and applies its answer. Pick a scenario, press Simulate, then change the thresholds or break the sidecar.</p>
         <Story />
@@ -240,7 +258,7 @@ export default function App() {
               {config && Object.entries(config.callers).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
             </select>
             <div className="row">
-              <button type="button" className="btn primary" onClick={runMine} disabled={busy || !custom.requestText.trim()}>Run my text</button>
+              <button type="button" className="btn" onClick={runMine} disabled={busy || !custom.requestText.trim()}>Run my text</button>
               <button type="button" className="btn" onClick={() => setCustom((c) => ({ ...c, requestText: `${c.requestText}​` }))}>Add a hidden character</button>
             </div>
             <p className="fine">Your text is only ever shown as text. It is masked for PII and hidden characters are made visible before it is logged or returned.</p>
@@ -259,7 +277,7 @@ export default function App() {
             {result.runs.length > 1 && (
               <div className="tabs" role="group" aria-label="Runs in this scenario">
                 {result.runs.map((r, i) => (
-                  <button key={r.id} type="button" className={`btn ${i === activeRun ? "primary" : ""}`} aria-pressed={i === activeRun} onClick={() => setActiveRun(i)}>{r.label}</button>
+                  <button key={r.id} type="button" className="btn" aria-pressed={i === activeRun} onClick={() => setActiveRun(i)}>{r.label}</button>
                 ))}
               </div>
             )}
@@ -288,7 +306,7 @@ export default function App() {
         <footer className="foot">Demo only. Loopback only. No model, no network. The /inspect contract and gateway behaviour are as understood from the demo environment, UNVERIFIED against product documentation, and nothing here says anything about real product detection quality, defaults or licensing.</footer>
         </ErrorBoundary>
         </section>
-        <section id="panel-h2" aria-labelledby="tab-h2" hidden={tab !== "h2"}>
+        <section id="panel-h2" role="tabpanel" aria-labelledby="tab-h2" hidden={tab !== "h2"}>
           {tab === "h2" && (
             <ErrorBoundary resetKey={`${tab}-h2`}>
               <H2Tab config={config} onPiiKinds={onPiiKinds} onSecretsRail={onSecretsRail} thresholds={thresholds} failClosed={failClosed} keyring={keyring} setKeyring={setKeyring} resetKey={resetKey} onRan={refreshDecisions} />

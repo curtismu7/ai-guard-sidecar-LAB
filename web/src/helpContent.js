@@ -12,14 +12,14 @@ export const HELP_SECTIONS = [
     body: [
       "The /inspect contract and the gateway behaviour are as understood from the demo environment, UNVERIFIED against product documentation — they come from a sibling project's sidecar README that says the contract was reverse-engineered. Check product documentation before relying on any detail.",
       "The detector is a stand-in: deterministic keyword and pattern rules with a score from 0 to 1. Not a model, not a classifier, no download, no network. It exists so the contract can be taught offline.",
-      "The second tab, H2 2026 release, tries ideas from Ping's 'ID4AI Workforce - H2 2026' deck (slides 50 and 53, release 2026-11-02). Every product claim there is a Ping claim, UNVERIFIED on our tenant; the app's own counts are computed by its engine, never typed in.",
+      "The second tab, AIGuard data protection, tries ideas from Ping's 'ID4AI Workforce - H2 2026' deck (slides 50 and 53, release 2026-11-02). Every product claim there is a Ping claim, UNVERIFIED on our tenant; the app's own counts are computed by its engine, never typed in.",
       "Nothing here says anything about real product detection quality, defaults or licensing."
     ]
   },
   {
     heading: "How to use the page",
     body: [
-      "Two tabs: Sidecar demo and H2 2026 release. On the demo tab, pick something to try from the scenario list (benign, direct-injection, paraphrased-injection, false-positive, pii-request, pii-response, a2a-per-key, outage-502, outage-timeout, slow-sidecar) and press Run scenario. Some scenarios are marked 'a miss' or 'false alarm' on purpose — that is the stand-in's trade-off.",
+      "Two tabs: Sidecar demo and AIGuard data protection. On the demo tab, pick something to try from the scenario list (benign, direct-injection, paraphrased-injection, false-positive, pii-request, pii-response, a2a-per-key, outage-502, outage-timeout, slow-sidecar) and press Run scenario. Some scenarios are marked 'a miss' or 'false alarm' on purpose — that is the stand-in's trade-off.",
       "Or type your own: Prompt sent by the client, What the upstream answers, Calling agent key, then Run my text (or Add a hidden character).",
       "Below the result: Thresholds and the detector setting, the Fail Closed switch with the fault injector (none, 502, timeout, slow), the stand-in panel, and the decision Log. The Diagram can be dragged; its Simulate makes a real run and plays the hops back."
     ]

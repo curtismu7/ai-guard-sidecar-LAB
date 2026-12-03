@@ -111,7 +111,7 @@ Limits: body 64 KB, 32 units, 10,000 characters per unit; over the limit gives 4
 | `GET /api/config`, `PUT /api/config` | gateway settings (`failClosed`, `timeoutMs`, per-category `blockThresholds` of `low`/`medium`/`high`/`none`) and sidecar settings (detector `threshold`, `benignLabels`, `rails`); every field is validated and a rejected request changes nothing |
 | `GET /api/fault`, `PUT /api/fault` | the fault injector: `{"mode":"error"\|"timeout"\|"slow"\|"none","delayMs":0}` |
 | `GET /api/stand-in` | the stand-in's documented limits, computed live |
-| `GET /api/h2` | the H2 2026 release content: the banner, the claim-tag legend, Ping's numbers beside the app's own computed ones, the per-kind and per-detector proofs |
+| `GET /api/h2` | the AIGuard data protection content: the banner, the claim-tag legend, Ping's numbers beside the app's own computed ones, the per-kind and per-detector proofs |
 | `GET /api/rules`, `PUT /api/rules`, `DELETE /api/rules` | your own gitleaks-format rules: `{"toml":"..."}` in, `{"Added":[...],"Errors":[]}` out; one bad rule refuses the whole paste (400 with `Errors`) |
 | `GET /api/prompt-log`, `PUT /api/prompt-log` | prompt logging settings (`Enabled`, `PublicKey`, `KeyID`, `Surfaces`, `IncludeResponses`, `MaxBytes`) and the sealed records |
 | `POST /api/reset` | defaults, no fault, empty decision log, no pasted rules, the original five personal-data kinds, the secrets rail off, prompt logging cleared |
@@ -140,9 +140,9 @@ Open `http://127.0.0.1:6500/` after `npm run build && npm start`. Top to bottom:
 
 `STAND-IN` and `UNVERIFIED` badges sit beside every panel that shows detection or gateway behaviour; the `DEMO` badge is in the header. Dark and light themes follow your system and can be toggled; there is no purple. The server serves `web/dist` with a same-origin CSP (`default-src 'self'`, no inline script; inline styles are allowed for the diagram library). One API addition for the UI: each inspected stage in a run carries `exchange` (the request body as sent and the answer in contract shape, both display copies with PII masked).
 
-## H2 2026 release features (Ping release claims, UNVERIFIED on our tenant)
+## AIGuard data protection features (Ping release claims, UNVERIFIED on our tenant)
 
-The second tab, **H2 2026 release**, tries the data-protection ideas from Ping's deck "ID4AI Workforce - H2 2026" (slides 50 and 53, release dated 2026-11-02). **Every product claim there is a Ping release claim, UNVERIFIED on our tenant**: the release is not on our tenant and nothing was measured. A banner says so on both tabs, and each field carries a tag: deck claim, console swagger name (schema only), lab reading, lab-invented, measured (our note; nothing is). The first tab behaves as before until you switch something on.
+The second tab, **AIGuard data protection**, tries the data-protection ideas from Ping's deck "ID4AI Workforce - H2 2026" (slides 50 and 53, release dated 2026-11-02). **Every product claim there is a Ping release claim, UNVERIFIED on our tenant**: the release is not on our tenant and nothing was measured. A banner says so on both tabs, and each field carries a tag: deck claim, console swagger name (schema only), lab reading, lab-invented, measured (our note; nothing is). The first tab behaves as before until you switch something on.
 
 - **Personal-data kinds.** Ping's deck says the release goes from 5 to 23 kinds with checksum validation and per-kind detection. This app ships its own, smaller, illustrative set (the original five plus six more, each with a real check digit or a structural check, proved live on a valid sample and a near miss) and lets you choose which kinds raise a finding. Ping's list is not reproduced.
 - **Secret detectors.** Ping says 364 secret and credential detectors (411 rules with 47 behavioural). This app has twelve of its own, off by default behind a switch. The numbers are shown side by side, Ping's labelled as the deck's and the app's computed from its engine.

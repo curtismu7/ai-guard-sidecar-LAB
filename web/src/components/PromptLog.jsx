@@ -74,7 +74,7 @@ export default function PromptLog({ keyring, setKeyring, resetKey, signal, limit
       <h3 className="sub-h">1. A key pair, made in this browser</h3>
       <label htmlFor="pl-newkid">Key name</label>
       <input id="pl-newkid" value={kid} maxLength={64} onChange={(e) => setKid(e.target.value)} data-testid="pl-newkid" />
-      <div className="row"><button type="button" className="btn primary" onClick={make} disabled={!support.ok} data-testid="pl-gen">Generate a key pair in this browser</button>
+      <div className="row"><button type="button" className="btn" onClick={make} disabled={!support.ok} data-testid="pl-gen">Generate a key pair in this browser</button>
         <button type="button" className="btn" onClick={() => setKeyring([])} disabled={!keyring.length} data-testid="pl-forget">Forget all keys</button></div>
       <p className="fine" role="status" data-testid="pl-keymsg">{msg}</p>
       <p className="fine" data-testid="pl-keyring">Private keys held in this page's memory: {keyring.length ? keyring.map((k) => k.kid).join(", ") : "none"}. A reload forgets them.</p>
@@ -91,7 +91,7 @@ export default function PromptLog({ keyring, setKeyring, resetKey, signal, limit
       <label className="switch"><input type="checkbox" checked={cfg.IncludeResponses} onChange={(e) => setCfg({ ...cfg, IncludeResponses: e.target.checked })} data-testid="pl-responses" /> IncludeResponses</label>
       <label htmlFor="pl-max">MaxBytes (0 takes the default{limits ? ` ${limits.defaultMaxBytes}` : ""}; otherwise {limits ? `${limits.minBytes} to ${limits.maxBytes}` : "a bounded size"}; the text of one record, prompt first)</label>
       <input id="pl-max" type="number" min="0" value={cfg.MaxBytes} onChange={(e) => setCfg({ ...cfg, MaxBytes: e.target.value })} data-testid="pl-max" />
-      <div className="row"><button type="button" className="btn primary" onClick={save} data-testid="pl-save">Save the settings</button></div>
+      <div className="row"><button type="button" className="btn" onClick={save} data-testid="pl-save">Save the settings</button></div>
       {errors.length > 0 && <ul role="alert" className="error" data-testid="pl-errors">{errors.map((e, i) => <li key={i}><Inert text={e} /></li>)}</ul>}
       {status && <p data-testid="pl-status" data-state={status.recording ? "ok" : "warn"}>{status.recording ? "Recording. " : "Not recording. "}{status.why}</p>}
 

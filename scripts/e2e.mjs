@@ -43,6 +43,8 @@ try {
   page.on('dialog', (d) => { dialogs.push(d.message()); d.dismiss(); });
   const shot = (name) => page.screenshot({ path: path.join(shots, `${name}.png`), fullPage: true });
   const active = () => page.evaluate(() => { const e = document.activeElement; const lab = e?.labels?.[0]?.textContent?.trim().slice(0, 40); return `${e?.tagName}|${e?.getAttribute('aria-label') || e?.id || ''}|${lab || (e?.textContent || '').trim().slice(0, 40)}`; });
+  const noOverflow = async (label) => check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `no horizontal page scroll: ${label}`);
+  const headerFits = async (label) => check(await page.evaluate(() => [...document.querySelectorAll('header *')].every((e) => getComputedStyle(e).display === 'none' || (e.getBoundingClientRect().left >= 0 && e.getBoundingClientRect().right <= innerWidth + 1))), `header controls fit: ${label}`);
   const pick = (title) => page.locator('label.pick', { hasText: title }).first().click();
   const runPicked = async () => {
     const before = (await page.getByTestId('status').textContent()) + Date.now();
@@ -71,6 +73,14 @@ try {
   check(/default-src 'self'/.test(csp) && !/unsafe-eval/.test(csp), 'the UI page carries a same-origin CSP');
   await page.getByLabel('Prompt sent by the client').waitFor();
   await page.locator('label.pick').first().waitFor();
+  await noOverflow('1360px initial desktop');
+  await headerFits('1360px initial desktop');
+  for (const width of [1100, 900, 768, 600, 390, 375]) {
+    await page.setViewportSize({ width, height: 800 });
+    await noOverflow(`${width}px initial demo`);
+    await headerFits(`${width}px initial demo`);
+  }
+  await page.setViewportSize({ width: 1360, height: 900 });
 
   // Keyboard only: collect the tab stops (with some text typed, so Run my text is enabled).
   const stops = [];
@@ -81,8 +91,8 @@ try {
   for (let i = 0; i < 90; i++) { stops.push(await active()); await page.keyboard.press('Tab'); }
   const has = (needle) => stops.some((s) => s.includes(needle));
   check(firstStop.includes('Skip to content'), 'first Tab stop is the skip link');
-  for (const n of ['SELECT||Theme', 'Run scenario', 'custom-text', 'custom-reply', 'custom-caller', 'Run my text', 'Simulate', 'Speed', 'th-prompt_injection', 'th-jailbreak', 'th-pii', 'det-th', 'switch', 'Show fail closed vs fail open', 'Try this text']) {
-    check(has(n) || (n === 'switch' && stops.some((s) => s.includes('Sidecar Fail Closed'))) || (n === 'SELECT||Theme' && stops.some((s) => /SELECT\|Theme/.test(s))), `keyboard reaches: ${n}`);
+  for (const n of ['View: theme and text size', 'Run scenario', 'custom-text', 'custom-reply', 'custom-caller', 'Run my text', 'Simulate', 'Speed', 'th-prompt_injection', 'th-jailbreak', 'th-pii', 'det-th', 'switch', 'Show fail closed vs fail open', 'Try this text']) {
+    check(has(n) || (n === 'switch' && stops.some((s) => s.includes('Sidecar Fail Closed'))), `keyboard reaches: ${n}`);
   }
   check(stops.some((s) => /INPUT\|\|\s*(None|502 error|Timeout|Slow)/.test(s)), 'keyboard reaches the fault injector radios');
   check(stops.some((s) => s.startsWith('INPUT') && /Benign prompt|Direct prompt/.test(s)) || stops.some((s) => s.startsWith('INPUT|')), 'keyboard reaches the scenario radios');
@@ -160,7 +170,7 @@ try {
   check((await page.getByTestId('findings-request').innerText()).includes('sidecar_http_502'), 'fail closed + 502: a harmless prompt is blocked and the 502 is shown');
   await page.getByRole('switch').uncheck();
   await page.getByTestId('fc-state').filter({ hasText: 'OFF' }).waitFor();
-  await sleep(500);
+  await page.waitForFunction(async () => (await (await fetch('/api/config')).json()).gateway.failClosed === false);
   await page.getByRole('button', { name: 'Run my text' }).click();
   await page.getByTestId('recorded').getByText('ALLOW', { exact: false }).waitFor();
   check((await page.getByTestId('findings-request').innerText()).includes('Fail Closed is off'), 'fail open + 502: the same prompt is allowed, unchecked');
@@ -221,17 +231,55 @@ try {
   await pick('Direct prompt injection');
   await page.getByRole('button', { name: 'Run scenario' }).click();
   await page.getByTestId('result').waitFor();
-  await page.getByTestId('theme-select').selectOption('dark');
+  await page.getByTestId('view-menu').click();
+  await page.getByTestId('view-theme-dark').click();
+  await page.getByTestId('view-font-L').click();
+  await page.reload();
+  await page.getByTestId('mode-badge').waitFor();
+  await page.getByLabel('Prompt sent by the client').waitFor();
+  check(await page.getByTestId('view-font-L').count() === 0, 'View starts closed after reload');
+  await page.getByTestId('view-menu').click();
+  check(await page.getByTestId('view-font-L').getAttribute('aria-pressed') === 'true', 'large text persists across reload');
+  await page.keyboard.press('Escape');
+  await page.getByTestId('view-menu').click();
+  await page.getByTestId('view-font-M').click();
+  await page.getByTestId('view-theme-dark').click();
+  await page.keyboard.press('Escape');
   check((await page.evaluate(() => document.documentElement.dataset.theme)) === 'dark', 'theme toggles to dark');
+  await page.keyboard.press('Escape');
   await sleep(300);
   await shot('4-dark');
   await page.setViewportSize({ width: 390, height: 800 });
   await sleep(400);
-  check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'no horizontal page scroll at 390px (dark)');
+  await noOverflow('390px dark');
+  await headerFits('390px dark');
   await shot('5-phone-dark');
-  await page.getByTestId('theme-select').selectOption('light');
+  await page.getByTestId('menu-button').click();
+  const sheet = page.getByTestId('menu-sheet');
+  await sheet.getByRole('tab', { name: 'AIGuard data protection' }).waitFor();
+  await sheet.getByTestId('sheet-font-L').click();
+  check(await sheet.getByTestId('sheet-font-L').getAttribute('aria-pressed') === 'true', 'phone menu reaches text size');
+  await shot('5b-phone-menu-dark');
+  await page.keyboard.press('Escape');
+  check(await page.getByTestId('menu-sheet').count() === 0, 'Escape closes the phone menu');
+  check(await page.evaluate(() => document.activeElement?.dataset.testid === 'menu-button'), 'Escape restores focus to the phone Menu button');
+  await sheet.getByRole('tab', { name: 'AIGuard data protection' }).waitFor({ state: 'detached' });
+  await page.getByTestId('menu-button').click();
+  await shot('5c-phone-data-light');
+  await sheet.getByRole('tab', { name: 'AIGuard data protection' }).click();
+  await page.getByTestId('numbers').waitFor();
+  check(await page.getByTestId('menu-sheet').count() === 0, 'phone destination selection dismisses the sheet');
+  await page.getByTestId('menu-button').click();
+  await sheet.getByRole('tab', { name: 'Sidecar demo' }).click();
+  await page.getByLabel('Prompt sent by the client').waitFor();
+  check(await page.getByLabel('Prompt sent by the client').isVisible(), 'phone navigation restores the sidecar demo');
+  await page.getByTestId('menu-button').click();
+  await page.getByTestId('sheet-font-M').click();
+  await page.getByTestId('sheet-theme-light').click();
+  await page.keyboard.press('Escape');
   await sleep(300);
-  check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'no horizontal page scroll at 390px (light)');
+  await noOverflow('390px light');
+  await headerFits('390px light');
   await shot('6-phone-light');
   await page.setViewportSize({ width: 1360, height: 900 });
   await sleep(300);
@@ -285,7 +333,8 @@ try {
   check(refused.length >= 2, `the deliberate refusals are the only 4xx console messages (${refused.length})`);
   await page.setViewportSize({ width: 390, height: 800 });
   await sleep(400);
-  check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'no horizontal page scroll at 390px on the H2 tab');
+  await noOverflow('390px data protection');
+  await headerFits('390px data protection');
   await shot('8-h2-phone');
   await page.setViewportSize({ width: 1360, height: 900 });
   await sleep(300);

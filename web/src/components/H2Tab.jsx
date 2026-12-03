@@ -10,8 +10,8 @@ import PromptLog from "./PromptLog.jsx";
 const MAX_TEXT = 4000;
 const list = (v) => (Array.isArray(v) ? v : []);
 
-// The H2 2026 release tab: personal-data kinds, secret detectors, your own gitleaks-format rules and prompt logging sealed to your key.
-// Everything here is a Ping release claim, UNVERIFIED on our tenant; the app's own counts are computed by its engine, never typed in.
+// The AIGuard data-protection tab: personal-data kinds, secret detectors, your own gitleaks-format rules and prompt logging sealed to your key.
+// Every product claim here is UNVERIFIED on our tenant; the app's own counts are computed by its engine, never typed in.
 export default function H2Tab({ config, onPiiKinds, onSecretsRail, thresholds, failClosed, keyring, setKeyring, resetKey, onRan }) {
   const [h2, setH2] = useState(null);
   const [error, setError] = useState("");
@@ -23,7 +23,7 @@ export default function H2Tab({ config, onPiiKinds, onSecretsRail, thresholds, f
 
   const load = useCallback(() => {
     const n = (seq.current += 1);
-    api.getH2().then((d) => { if (n === seq.current) { setH2(d); setError(""); } }).catch((e) => { if (n === seq.current) setError(e?.message || "Could not load the H2 2026 data."); });
+    api.getH2().then((d) => { if (n === seq.current) { setH2(d); setError(""); } }).catch((e) => { if (n === seq.current) setError(e?.message || "Could not load the data-protection details."); });
   }, []);
   useEffect(() => { load(); setRan(null); }, [load, resetKey]);
 
@@ -43,7 +43,7 @@ export default function H2Tab({ config, onPiiKinds, onSecretsRail, thresholds, f
   return (
     <div className="stack" data-testid="h2-tab">
       <section className="card" aria-labelledby="h2-intro-h">
-        <div className="card-head"><h2 id="h2-intro-h">AIGuard data protection, H2 2026</h2><span className="badges"><ClaimTag tag="deck" /></span></div>
+        <div className="card-head"><h2 id="h2-intro-h">AIGuard data protection</h2><span className="badges"><ClaimTag tag="deck" /></span></div>
         <p>Ping's deck "ID4AI Workforce - H2 2026" (slides 50 and 53, release dated 2026-11-02) says AIGuard inspects content in and out, goes from 5 to 23 personal-data kinds, lets you paste your own gitleaks-format rules, ships maintained secret detectors, and lets you keep prompts encrypted to a key only you hold. This tab lets you try the same ideas on this app's own small engine. Each field below says where it comes from.</p>
         {error && <p role="alert" className="error" data-testid="h2-error">{error}</p>}
       </section>

@@ -53,12 +53,12 @@ beforeEach(() => {
     throw new Error(`unexpected ${method} ${url}`);
   }));
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); sessionStorage.clear(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); sessionStorage.clear(); window.history.replaceState(null, "", "/"); });
 
 const ready = async () => { const user = userEvent.setup(); render(<App />); await screen.findByLabelText("Benign prompt"); return user; };
 const openH2 = async (user) => { await user.click(screen.getByTestId("tab-h2")); await screen.findByTestId("numbers"); };
 
-describe("H2 2026 release tab", () => {
+describe("AIGuard data protection tab", () => {
   it("shows the release banner on both tabs, and switching tabs never blanks the page", async () => {
     const user = await ready();
     expect(screen.getByTestId("release-banner")).toHaveTextContent("Ping release claim, UNVERIFIED on our tenant");
@@ -78,7 +78,8 @@ describe("H2 2026 release tab", () => {
   it("changing the theme and resetting on either tab does not blank the page", async () => {
     const user = await ready();
     await openH2(user);
-    await user.selectOptions(screen.getByTestId("theme-select"), "dark");
+    await user.click(screen.getByTestId("view-menu"));
+    await user.click(screen.getByTestId("view-theme-dark"));
     expect(screen.getByTestId("numbers")).toBeInTheDocument();
     await user.click(screen.getByTestId("tab-demo"));
     await user.click(screen.getByTestId("reset"));

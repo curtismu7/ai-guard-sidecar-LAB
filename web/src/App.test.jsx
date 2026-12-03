@@ -51,7 +51,7 @@ beforeEach(() => {
     throw new Error(`unexpected ${url}`);
   }));
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.history.replaceState(null, "", "/"); });
 
 const ready = async () => { render(<App />); await screen.findByLabelText("Benign prompt"); };
 
@@ -131,27 +131,27 @@ describe("App", () => {
   it("offers only Mock when no external sidecar is configured, and says how to enable Real", async () => {
     INFO = { mode: "local", hosted: false, banner: null, source: "mock", realAvailable: false, realReason: "Real needs AI_GUARD_SIDECAR_URL: start the server with it set to an AI Guard sidecar, then switch." };
     await ready();
-    expect(screen.getByTestId("mode-select").value).toBe("mock");
-    expect(screen.getByTestId("mode-select").querySelector('option[value="real"]').disabled).toBe(true);
-    expect(screen.getByTestId("mode-select").querySelector('option[value="real"]')).toHaveAttribute("title", expect.stringMatching(/AI_GUARD_SIDECAR_URL/));
+    expect(screen.getByTestId("mode-mock")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("mode-real")).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByTestId("mode-real")).toHaveAttribute("title", expect.stringMatching(/AI_GUARD_SIDECAR_URL/));
     INFO = { mode: "local", hosted: false, banner: null };
   });
 
   it("switches between Mock and Real, tells the server, and loads the data again", async () => {
     INFO = { mode: "local", hosted: false, banner: null, source: "real", realAvailable: true };
     await ready();
-    expect(screen.getByTestId("mode-select").value).toBe("real");
+    expect(screen.getByTestId("mode-real")).toHaveAttribute("aria-pressed", "true");
     expect(await screen.findByTestId("mode-modal")).toHaveAttribute("data-mode", "real");
     fireEvent.click(screen.getByTestId("mode-modal-ok"));
     const before = calls.filter((c) => c.url === "/api/scenarios").length;
-    fireEvent.change(screen.getByTestId("mode-select"), { target: { value: "mock" } });
-    await waitFor(() => expect(screen.getByTestId("mode-select").value).toBe("mock"));
+    fireEvent.click(screen.getByTestId("mode-mock"));
+    await waitFor(() => expect(screen.getByTestId("mode-mock")).toHaveAttribute("aria-pressed", "true"));
     expect(await screen.findByTestId("mode-modal")).toHaveAttribute("data-mode", "mock"); // switching shows the modal for the new mode
     fireEvent.click(screen.getByTestId("mode-modal-ok"));
     expect(calls.find((c) => c.url === "/api/mode").body).toEqual({ source: "mock" });
     expect(calls.filter((c) => c.url === "/api/scenarios").length).toBeGreaterThan(before);
-    fireEvent.change(screen.getByTestId("mode-select"), { target: { value: "real" } });
-    await waitFor(() => expect(screen.getByTestId("mode-select").value).toBe("real"));
+    fireEvent.click(screen.getByTestId("mode-real"));
+    await waitFor(() => expect(screen.getByTestId("mode-real")).toHaveAttribute("aria-pressed", "true"));
     expect(screen.queryByTestId("mode-modal")).toBeNull(); // Real was dismissed earlier in this session: it stays dismissed
     INFO = { mode: "local", hosted: false, banner: null };
   });
@@ -159,10 +159,50 @@ describe("App", () => {
   it("shows Mock pressed and Real disabled in the hosted build", async () => {
     INFO = { mode: "se-mock", hosted: true, banner: "HOSTED SIMULATION: every decision here is synthetic.", source: "mock", realAvailable: false, realReason: "The hosted build is Mock only." };
     await ready();
-    expect(screen.getByTestId("mode-select").value).toBe("mock");
-    expect(screen.getByTestId("mode-select").querySelector('option[value="real"]').disabled).toBe(true);
-    expect(screen.getByTestId("mode-select").querySelector('option[value="real"]')).toHaveAttribute("title", "The hosted build is Mock only.");
+    expect(screen.getByTestId("mode-mock")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("mode-real")).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByTestId("mode-real")).toHaveAttribute("title", "The hosted build is Mock only.");
     INFO = { mode: "local", hosted: false, banner: null };
+  });
+
+  it("uses the final header navigation and names the data-protection workflow, not a release", async () => {
+    const user = userEvent.setup();
+    await ready();
+    const header = document.querySelector("header.shell-bar");
+    const nav = within(header).getByRole("navigation", { name: "Views" });
+    expect(nav.parentElement).toHaveClass("top-menu__row");
+    expect(within(nav).getByRole("tab", { name: "Sidecar demo" })).toHaveAttribute("aria-selected", "true");
+    expect(within(nav).queryByText("H2 2026 release")).toBeNull();
+    await user.click(within(nav).getByRole("tab", { name: "AIGuard data protection" }));
+    expect(screen.getByRole("heading", { name: "AIGuard data protection", level: 1 })).toBeInTheDocument();
+    expect(screen.getByTestId("release-banner")).toHaveTextContent("Ping release claim, UNVERIFIED on our tenant");
+    await user.click(screen.getByTestId("view-menu"));
+    expect(screen.getByTestId("view-theme-dark")).toHaveAttribute("aria-pressed", "false");
+    await user.click(screen.getByTestId("view-theme-dark"));
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(screen.getByTestId("view-font-L")).toBeInTheDocument();
+    expect(screen.queryByTestId("theme-select")).toBeNull();
+    expect(screen.queryByTestId("font-select")).toBeNull();
+    expect(document.querySelectorAll("#panel-demo button.primary, #panel-demo .btn.primary")).toHaveLength(1);
+    expect(document.querySelector("#panel-demo button.primary, #panel-demo .btn.primary")).toHaveTextContent("Run scenario");
+  });
+
+  it("keeps navigation and View choices in the phone menu, closes it with Escape and restores focus", async () => {
+    const user = userEvent.setup();
+    await ready();
+    await user.click(screen.getByTestId("menu-button"));
+    const sheet = screen.getByTestId("menu-sheet");
+    expect(within(sheet).getByRole("tab", { name: "Sidecar demo" })).toBeInTheDocument();
+    expect(within(sheet).getByRole("tab", { name: "AIGuard data protection" })).toBeInTheDocument();
+    expect(within(sheet).getByTestId("sheet-font-L")).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Reset" })).toBeInTheDocument();
+    await user.click(within(sheet).getByRole("tab", { name: "AIGuard data protection" }));
+    expect(screen.queryByTestId("menu-sheet")).toBeNull();
+    expect(screen.getByTestId("tab-h2")).toHaveAttribute("aria-selected", "true");
+    await user.click(screen.getByTestId("menu-button"));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByTestId("menu-sheet")).toBeNull();
+    expect(screen.getByTestId("menu-button")).toHaveFocus();
   });
 
   it("runs a scenario and shows the exact /inspect exchange, findings and decision", async () => {
@@ -219,6 +259,10 @@ describe("App", () => {
     const closed = await screen.findByTestId("cmp-closed");
     expect(closed).toHaveTextContent("BLOCKED");
     expect(screen.getByTestId("cmp-open")).toHaveTextContent("ALLOWED");
+    await user.type(screen.getByLabelText("Prompt sent by the client"), "Summarise the meeting notes.");
+    await user.click(screen.getByRole("button", { name: "Run my text" }));
+    await screen.findByTestId("recorded");
+    expect(calls.findLast((c) => c.url === "/api/run" && c.body.custom)).toMatchObject({ body: { custom: { requestText: "Summarise the meeting notes.", failClosed: false } } });
   });
 
   it("the fault injector sends the chosen mode", async () => {
@@ -261,7 +305,7 @@ describe("App", () => {
     await user.type(screen.getByLabelText("Prompt sent by the client"), "hello");
     await user.click(screen.getByRole("button", { name: "Run my text" }));
     await screen.findByTestId("exchange-request");
-    expect(calls.find((c) => c.url === "/api/run").body).toEqual({ custom: { requestText: "hello" } });
+    expect(calls.find((c) => c.url === "/api/run").body).toEqual({ custom: { requestText: "hello", failClosed: true } });
     expect(Object.keys(calls.find((c) => c.url === "/api/run").headers).sort()).toEqual(["Accept", "Content-Type", "X-Workspace-Id"]);
   });
 
@@ -278,7 +322,8 @@ describe("App", () => {
   it("the theme toggle switches data-theme", async () => {
     const user = userEvent.setup();
     await ready();
-    await user.selectOptions(screen.getByTestId("theme-select"), "dark");
+    await user.click(screen.getByTestId("view-menu"));
+    await user.click(screen.getByTestId("view-theme-dark"));
     expect(document.documentElement.dataset.theme).toBe("dark");
   });
 

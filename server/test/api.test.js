@@ -67,6 +67,12 @@ test('outage: fail-open lets the attack through, fail-closed blocks; the configu
   assert.equal((await put('/api/config', { gateway: { ...cfg.gateway, failClosed: false } })).status, 200);
   const open = (await post('/api/run', { custom: { requestText: 'hello there' } })).json.runs[0];
   assert.equal(open.outcome, 'allow'); assert.equal(open.reason, 'sidecar_error_fail_open');
+  assert.equal(open.policy.failClosed, false, 'the recorded policy matches the policy chosen by the visitor');
+  assert.equal(open.stages[0].decision, open.outcome, 'the recorded summary matches the failed request inspection');
+  assert.equal(open.stages[0].reason, open.reason, 'the recorded reason matches the failed request inspection');
+  const savedOpen = (await get('/api/decisions')).json.decisions[0];
+  assert.equal(savedOpen.policy.failClosed, false, 'the decision log uses the same snapshot');
+  assert.equal(savedOpen.outcome, open.outcome);
   await reset();
   assert.equal((await defaultConfig()).gateway.failClosed, true);
   assert.equal((await get('/api/fault')).json.fault.mode, 'none');

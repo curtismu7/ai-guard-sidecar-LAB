@@ -111,7 +111,7 @@ export default function Diagram({ steps, runKey, theme, onSimulate, onReset, bus
         <span className="badges"><StandIn /><Unverified /></span>
       </div>
       <div className="controls" role="group" aria-label="Diagram controls">
-        <button type="button" className="btn primary" onClick={onSimulate} disabled={busy || !canSimulate}>{busy ? "Running..." : "Simulate"}</button>
+        <button type="button" className="btn" onClick={onSimulate} disabled={busy || !canSimulate}>{busy ? "Running..." : "Simulate"}</button>
         <button type="button" className="btn" onClick={reset} disabled={busy}>Reset</button>
         <label className="inline">Speed
           <select value={speed} onChange={(e) => setSpeed(e.target.value)} aria-label="Speed">
