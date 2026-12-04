@@ -39,9 +39,11 @@ Final repair evidence (2026-12-04): the focused App suite is **22/22**; the comp
 
 The first draft-PR run, `47430116608`, passed E2E, gitleaks and forbidden-strings but failed four canonical-byte assertions in build(26): the test received its portable `FINAL_UI_META` through no CI configuration and defaulted to a nonexistent developer path. The assertions correctly demanded the immutable `da1b968c` bytes. The workflow now checks out only the four required shared package trees at that exact commit, with credentials not persisted, and supplies the checkout through `FINAL_UI_META`. Reproducing CI's former explicit path fails the same 4/5 tests unchanged; supplying the exact canonical checkout passes 5/5, followed by the full 320-test gate and 231-module build. No application source, pinned file, assertion or shared source changed for this repair.
 
+The focused reviewer independently approved the portability repair at `5cae50844991751c39a1538d651030a23e8e7204`, no P0–P3; actionlint passed. Its next CI run `47430619902` passed the entire 320-test gate, E2E, gitleaks and forbidden-strings but exposed a separate mutable-main stylesheet race: shared main advanced after this conversion's mandated `da1b968c` snapshot. CI's stylesheet URL now selects the same immutable commit, as the package assertions already did. The immutable URL was downloaded and compared byte-for-byte to the lab copy; the normal script then passed canonical equality and the existing pin with no local canonical path. No later shared stylesheet changes were imported and no byte/pin assertion weakened. This CI and record follow-up needs independent review and fresh public CI.
+
 ## Parked / pending
 
-- Exact-head independent review: **approved** as recorded above. The focused CI portability correction needs its own review; fresh public CI and owner visual acceptance remain **pending**.
+- Exact-head implementation and initial CI portability reviews: **approved** as recorded above. The final immutable stylesheet URL correction needs its own review; fresh public CI and owner visual acceptance remain **pending**.
 - Owner visual acceptance: **pending**. It is not merge authorization.
 - No merge, deployment, tenant/Real operation, recording, container/submodule change or shared-source edit is authorized or performed.
 

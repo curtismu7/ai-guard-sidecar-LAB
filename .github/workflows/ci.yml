@@ -38,7 +38,8 @@ jobs:
         env:
           FINAL_UI_META: ${{ github.workspace }}/canonical-ui
       # The vendored shared stylesheet must match the hash pinned when it was last re-vendored.
-      - run: STANDALONE_UI_CANONICAL_URL=https://raw.githubusercontent.com/curtismu7/AI-DEMO-Standalone/main/shared/standalone-ui.css bash scripts/check-ui-standard.sh
+      # Compare to the conversion's selected immutable snapshot, not a newer unrelated mutable main.
+      - run: STANDALONE_UI_CANONICAL_URL=https://raw.githubusercontent.com/curtismu7/AI-DEMO-Standalone/da1b968c1eb3b4824cc2a685fb261a6a5669a052/shared/standalone-ui.css bash scripts/check-ui-standard.sh
       - run: npm run build
   forbidden-strings:
     # Fails if a tracked file holds a string from the forbidden-strings list (one per line), an unlisted UUID in docs,
