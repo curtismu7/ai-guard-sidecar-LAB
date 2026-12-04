@@ -77,7 +77,7 @@ test('the H2 2026 limits the docs state are the ones in the code, and the releas
   const { PL_STORE } = await import('../server/src/promptlog.js');
   const { LIMITS } = await import('../server/src/sidecar.js');
   const safety = read('docs/safety.md');
-  const section = safety.slice(safety.indexOf('## The H2 2026 release additions'), safety.indexOf('## The web UI'));
+  const section = safety.slice(safety.indexOf('## The AIGuard data protection additions'), safety.indexOf('## The web UI'));
   assert.ok(section.includes(`${TOML_LIMITS.bytes.toLocaleString('en-US')} characters, ${TOML_LIMITS.lines} lines, ${RULE_LIMITS.rulesPerWorkspace} rules per workspace, ${RULE_LIMITS.matchesPerRule} matches per rule`), 'the paste limits');
   assert.ok(section.includes(`a ring of ${PL_STORE.maxRecords}`), 'the record ring');
   assert.ok(section.includes(`${LIMITS.textChars.toLocaleString('en-US')} characters`), 'the unit cap');

@@ -18,6 +18,7 @@ const shots = process.env.E2E_SHOTS || path.join(root, '.data', 'e2e-screenshots
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 let failures = 0;
 const check = (ok, what) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); if (!ok) failures += 1; };
+const expectHidden = async (locator, what) => check(await locator.evaluateAll((els) => els.every((e) => e.getBoundingClientRect().width === 0 && e.getBoundingClientRect().height === 0)), what);
 
 const port = Number(process.env.E2E_PORT) || 6520;
 if (port < 6500 || port > 6548) { console.error('E2E_PORT must be inside 6500-6548'); process.exit(2); }
@@ -34,15 +35,51 @@ fs.mkdirSync(shots, { recursive: true });
 const scenarioList = (await (await fetch(`${base}/api/scenarios`)).json()).scenarios;
 const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || undefined });
 try {
-  const page = await browser.newPage({ viewport: { width: 1360, height: 900 }, colorScheme: 'light' });
+  const page = await browser.newPage({ viewport: { width: 1800, height: 900 }, colorScheme: 'light' });
   const external = []; const errors = []; const dialogs = []; const refused = [];
   page.on('request', (r) => { if (!r.url().startsWith(base) && !/^(data|blob):/.test(r.url())) external.push(r.url()); });
   page.on('pageerror', (e) => errors.push(e.message));
   // A deliberate 4xx (a refused rule paste, refused prompt-log settings) is logged by the browser as a console error: counted apart.
+  const waitForHeader = () => page.waitForFunction(() => {
+    const nav = document.querySelector('.top-menu__row > .shell-bar__nav');
+    return innerWidth >= 940 ? !nav.inert : nav.inert;
+  });
   page.on('console', (m) => { if (m.type() === 'error') (/status of 4\d\d/.test(m.text()) ? refused : errors).push(m.text()); });
   page.on('dialog', (d) => { dialogs.push(d.message()); d.dismiss(); });
   const shot = (name) => page.screenshot({ path: path.join(shots, `${name}.png`), fullPage: true });
   const active = () => page.evaluate(() => { const e = document.activeElement; const lab = e?.labels?.[0]?.textContent?.trim().slice(0, 40); return `${e?.tagName}|${e?.getAttribute('aria-label') || e?.id || ''}|${lab || (e?.textContent || '').trim().slice(0, 40)}`; });
+  const readableLabel = (locator, label) => check(locator.evaluate((element) => {
+    const style = getComputedStyle(element);
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const ink = range.getBoundingClientRect();
+    const box = element.getBoundingClientRect();
+    return element.textContent.trim().length > 0 && parseFloat(style.fontSize) >= 10 && style.visibility !== 'hidden' && style.display !== 'none' && ink.width > 0 && ink.height > 0 && ink.top >= box.top - 1 && ink.bottom <= box.bottom + 1;
+  }), `readable, unclipped label: ${label}`);
+  const noOverflow = async (label) => check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `no horizontal page scroll: ${label}`);
+  const headerFits = async (label) => { await waitForHeader(); return check(await page.evaluate(() => {
+    const items = [...document.querySelectorAll('header.shell-bar .shell-brand, header.shell-bar .top-menu')].filter((e) => e.getBoundingClientRect().width);
+    const controls = [...document.querySelectorAll('header.shell-bar button, header.shell-bar a, header.shell-bar [role="tab"]')].filter((e) => e.getBoundingClientRect().width && !e.closest('.sheet'));
+    const fit = (box) => box.left >= 0 && box.right <= innerWidth + 1;
+    const separated = (a, b) => a.right <= b.left + 0.2 || b.right <= a.left + 0.2 || a.bottom <= b.top + 0.2 || b.bottom <= a.top + 0.2;
+    const rects = controls.map((e) => ({ name: e.textContent.trim(), box: e.getBoundingClientRect() }));
+    const brand = document.querySelector('header.shell-bar .shell-brand');
+    const brandText = [...brand.querySelectorAll('.shell-logo, .shell-name, .shell-short-name, .shell-badge')].filter((e) => e.getBoundingClientRect().width);
+    const menu = document.querySelector('header.shell-bar .top-menu');
+    const brandBounds = new DOMRect(brandText[0].getBoundingClientRect().left, brand.getBoundingClientRect().top, brandText.at(-1).getBoundingClientRect().right - brandText[0].getBoundingClientRect().left, brand.getBoundingClientRect().height);
+    // Ellipsis is intentional; text may not paint beyond its ancestor or the next control group.
+    const brandFits = brandText.every((e) => { const b = e.getBoundingClientRect(); return b.left >= brand.getBoundingClientRect().left && b.right <= brand.getBoundingClientRect().right + 0.2 && separated(b, menu.getBoundingClientRect()); });
+    const contentFits = fit(brand.getBoundingClientRect()) && fit(menu.getBoundingClientRect()) && separated(brandBounds, menu.getBoundingClientRect()) && brandFits;
+    const onlyVisibleTablist = innerWidth >= 940
+      ? !document.querySelector('.top-menu__row > .shell-bar__nav').hasAttribute('inert')
+      : document.querySelector('.top-menu__row > .shell-bar__nav').hasAttribute('inert') && document.querySelector('.top-menu__row > .shell-bar__nav').getAttribute('aria-hidden') === 'true';
+    const controlsFit = rects.every((a, i) => fit(a.box) && rects.slice(i + 1).every((b) => separated(a.box, b.box)));
+    return contentFits && onlyVisibleTablist && document.querySelector('header.shell-bar').getBoundingClientRect().height <= 64 && controlsFit;
+  }), `header height and controls fit without overlap: ${label}`); };
+  const phoneNavIsScoped = async () => {
+    check(await page.locator('.top-menu__row > .shell-bar__nav').evaluate((e) => getComputedStyle(e).display === 'none'), 'phone bar hides its destination copy');
+    check(await page.locator('header.shell-bar').evaluate((e) => e.getBoundingClientRect().height <= 64), 'phone header stays at most 64px');
+  };
   const pick = (title) => page.locator('label.pick', { hasText: title }).first().click();
   const runPicked = async () => {
     const before = (await page.getByTestId('status').textContent()) + Date.now();
@@ -52,15 +89,17 @@ try {
   };
   const recorded = async () => (await page.getByTestId('recorded').innerText());
 
-  await page.goto(`${base}/`);
+  await page.route('**/api/shelf', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ shelfUrl: 'https://shelf.example', demos: [{ id: 'ai-guard-sidecar', verification: { status: 'in-progress', label: 'In progress', note: 'mock production evidence' } }] }) }));
+  await page.goto(`${base}/?from=customer-agent&uc=UC-LEARN11`);
   // The Real-or-mock modal opens first (it sits over the page, so close it before the walk clicks anything).
   await page.getByTestId('mode-modal').waitFor();
   check((await page.getByTestId('mode-modal').getAttribute('data-mode')) === 'mock' && /MOCK/.test(await page.getByTestId('mode-modal').innerText()), 'the page opens on the MOCK modal');
   check((await page.locator('.banner, [data-testid=sim-banner]').count()) === 0, 'the old simulation banner is gone');
+  await page.setViewportSize({ width: 1800, height: 900 });
   await page.getByTestId('mode-modal-ok').click();
   check((await page.getByTestId('mode-modal').count()) === 0, 'Got it closes the modal');
   await page.reload();
-  await page.getByTestId('mode-badge').waitFor();
+  await page.getByTestId('mode-badge').waitFor({ state: 'attached' });
   await page.waitForLoadState('networkidle'); // the modal appears only once /api/info has answered
   await page.waitForTimeout(500);
   check((await page.getByTestId('mode-modal').count()) === 0, 'a same-session reload does not show the modal again');
@@ -71,7 +110,83 @@ try {
   check(/default-src 'self'/.test(csp) && !/unsafe-eval/.test(csp), 'the UI page carries a same-origin CSP');
   await page.getByLabel('Prompt sent by the client').waitFor();
   await page.locator('label.pick').first().waitFor();
+  await noOverflow('1360px initial desktop');
+  await headerFits('1360px initial desktop');
+  check(await page.getByRole('tabpanel', { name: 'Sidecar demo', includeHidden: true }).getAttribute('aria-labelledby') === 'panel-demo-label', 'desktop panel retains its persistent accessible label');
+  await page.setViewportSize({ width: 939, height: 900 });
+  await waitForHeader();
+  const panelLabelsResolve = () => page.locator('[role="tabpanel"]').evaluateAll((panels) => panels.every((panel) => {
+    const label = document.getElementById(panel.getAttribute('aria-labelledby'));
+    return label && label.textContent.trim().length > 0;
+  }));
+  await page.locator('#panel-demo[aria-labelledby="panel-demo-label"]').waitFor();
+  check(await page.getByRole('tabpanel', { name: 'Sidecar demo', includeHidden: true }).getAttribute('id') === 'panel-demo' && await panelLabelsResolve(), 'closed compact panels retain their accessible names');
+  check(await page.locator('#panel-h2').getAttribute('aria-labelledby') === 'panel-h2-label' && await page.locator('#panel-h2-label').textContent() === 'AIGuard data protection', 'closed compact data-protection panel retains its persistent label');
+  check(new Set(await page.locator('[id]').evaluateAll((elements) => elements.map((element) => element.id))).size === await page.locator('[id]').count(), 'compact panel labels introduce no duplicate IDs');
+  await page.getByTestId('menu-button').click();
+  await page.locator('#panel-demo[aria-labelledby="panel-demo-label"]').waitFor();
+  check(await panelLabelsResolve() && await page.locator('#panel-demo').getAttribute('aria-labelledby') === 'panel-demo-label', 'open compact panel retains its persistent label');
+  await page.keyboard.press('Escape');
+  await page.locator('#panel-demo[aria-labelledby="panel-demo-label"]').waitFor();
+  check(await page.getByRole('tabpanel', { name: 'Sidecar demo', includeHidden: true }).getAttribute('id') === 'panel-demo' && await panelLabelsResolve(), 'compact panel retains its accessible name after sheet dismissal');
+  await page.setViewportSize({ width: 940, height: 900 });
+  await waitForHeader();
+  check(await page.getByRole('tabpanel', { name: 'Sidecar demo', includeHidden: true }).getAttribute('aria-labelledby') === 'panel-demo-label', '940px panel retains its accessible name beside the restored desktop tab');
+  for (const width of [1360, 1100, 940, 939, 900, 768, 600, 390, 375]) {
+    await page.setViewportSize({ width, height: 800 });
+    await noOverflow(`${width}px initial demo`);
+    await headerFits(`${width}px initial demo`);
+    const compact = width < 940; // Full-bleed border box minus 40px padding: the 900px content query starts at 940px.
+    const destinations = page.locator('.top-menu__row > .shell-bar__nav [role="tab"]');
+    if (compact) await expectHidden(destinations, `the compact bar has no hidden-in-flow destinations: ${width}px`);
+    else check(await destinations.evaluateAll((tabs) => tabs.length === 2 && tabs.every((tab) => tab.getBoundingClientRect().width > 0 && tab.getBoundingClientRect().height > 0 && !tab.closest('[hidden]'))), `both bar destinations remain visible: ${width}px`);
+    if (compact || width <= 1399) {
+      await page.getByTestId('menu-button').click();
+      const sheet = page.getByTestId('menu-sheet');
+      if (compact) {
+        check(await sheet.getByRole('tab').count() === 2, `compact sheet exposes both destinations: ${width}px`);
+        check(await sheet.getByRole('button', { name: 'Back to Customer Agent LAB', exact: true }).isVisible(), `Return remains reachable in the sheet: ${width}px`);
+        check(await sheet.getByRole('link', { name: 'Shelf', exact: true }).isVisible(), `Shelf remains reachable in the sheet: ${width}px`);
+        check(await sheet.locator('.verify').isVisible(), `Verify remains reachable in the sheet: ${width}px`);
+      }
+      check(await sheet.getByRole('button', { name: 'Present', exact: true }).isVisible(), `Present remains reachable in the sheet: ${width}px`);
+      check(await sheet.getByRole('button', { name: 'Talk track', exact: true }).isVisible(), `Talk track remains reachable in the sheet: ${width}px`);
+      check(await sheet.getByRole('link', { name: 'Shelf', exact: true }).isVisible(), `Shelf remains reachable in the sheet: ${width}px`);
+      check(await sheet.getByRole('button', { name: 'Help', exact: true }).isVisible(), `Help remains reachable in the sheet: ${width}px`);
+      check(await sheet.getByRole('button', { name: '0.1.0', exact: true }).isVisible(), `Version remains reachable in the sheet: ${width}px`);
+      check(await sheet.getByRole('button', { name: 'Reset', exact: true }).isVisible(), `Reset remains reachable in the sheet: ${width}px`);
+      await page.keyboard.press('Escape');
+    }
+    if (!compact) {
+      check(await page.locator('.top-menu__extra .return-link').isVisible(), `Return remains in the bar: ${width}px`);
+      if (width > 1399) check(await page.getByTestId('shelf-link').isVisible(), `Shelf remains in the bar: ${width}px`);
+      else check(await page.locator('.top-menu__row > [data-testid="shelf-link"]').evaluate((e) => getComputedStyle(e).display === 'none'), `Shelf has no duplicate visible bar placement: ${width}px`);
+      check(await page.locator('.top-menu__extra .verify').isVisible(), `Verify remains in the bar: ${width}px`);
+      await readableLabel(page.locator('.top-menu__extra .return-link'), `Return ${width}px`);
+      await readableLabel(page.locator('.top-menu__extra .verify__badge'), `Verify ${width}px`);
+    }
+  }
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await page.getByTestId('view-menu').click();
+  await page.getByTestId('view-font-L').click();
+  await page.keyboard.press('Escape');
+  for (const width of [1600, 1360, 1100, 940]) {
+    await page.setViewportSize({ width, height: 800 });
+    await noOverflow(`${width}px large-text demo`);
+    await headerFits(`${width}px large-text demo`);
+      await readableLabel(page.locator('.top-menu__extra .return-link'), `Return ${width}px large text`);
+      await readableLabel(page.locator('.top-menu__extra .verify__badge'), `Verify ${width}px large text`);
+    if (width === 1100 || width === 940) await shot(`${width}-large-text`);
+  }
+  await page.getByTestId('view-menu').click();
+  await page.getByTestId('view-font-M').click();
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await shot('1360-light-demo');
 
+  // Start keyboard traversal from a fresh page, not from a now-hidden compact control.
+  await page.reload();
+  await page.getByLabel('Prompt sent by the client').waitFor();
   // Keyboard only: collect the tab stops (with some text typed, so Run my text is enabled).
   const stops = [];
   await page.keyboard.press('Tab');
@@ -81,8 +196,8 @@ try {
   for (let i = 0; i < 90; i++) { stops.push(await active()); await page.keyboard.press('Tab'); }
   const has = (needle) => stops.some((s) => s.includes(needle));
   check(firstStop.includes('Skip to content'), 'first Tab stop is the skip link');
-  for (const n of ['SELECT||Theme', 'Run scenario', 'custom-text', 'custom-reply', 'custom-caller', 'Run my text', 'Simulate', 'Speed', 'th-prompt_injection', 'th-jailbreak', 'th-pii', 'det-th', 'switch', 'Show fail closed vs fail open', 'Try this text']) {
-    check(has(n) || (n === 'switch' && stops.some((s) => s.includes('Sidecar Fail Closed'))) || (n === 'SELECT||Theme' && stops.some((s) => /SELECT\|Theme/.test(s))), `keyboard reaches: ${n}`);
+  for (const n of ['View: theme and text size', 'Run scenario', 'custom-text', 'custom-reply', 'custom-caller', 'Run my text', 'Simulate', 'Speed', 'th-prompt_injection', 'th-jailbreak', 'th-pii', 'det-th', 'switch', 'Show fail closed vs fail open', 'Try this text']) {
+    check(has(n) || (n === 'switch' && stops.some((s) => s.includes('Sidecar Fail Closed'))), `keyboard reaches: ${n}`);
   }
   check(stops.some((s) => /INPUT\|\|\s*(None|502 error|Timeout|Slow)/.test(s)), 'keyboard reaches the fault injector radios');
   check(stops.some((s) => s.startsWith('INPUT') && /Benign prompt|Direct prompt/.test(s)) || stops.some((s) => s.startsWith('INPUT|')), 'keyboard reaches the scenario radios');
@@ -141,9 +256,10 @@ try {
   await runPicked();
   check((await recorded()).includes('ALLOW') && (await recorded()).includes('differs'), 'a fresh run with the relaxed threshold really allows the attack, and says it differs from the default');
   await shot('1-threshold-light');
-  await page.getByTestId('reset').click();
+  await page.getByTestId('menu-button').click();
+  await page.getByTestId('menu-sheet').getByRole('button', { name: 'Reset', exact: true }).click();
   await page.getByTestId('result').waitFor({ state: 'detached' });
-  check((await (await fetch(`${base}/api/config`)).json()).gateway.blockThresholds.prompt_injection === 'medium', 'Reset restores the default thresholds');
+  check((await (await fetch(`${base}/api/config`)).json()).gateway.blockThresholds.prompt_injection === 'medium', 'Reset remains reachable in the constrained desktop Menu and restores the default thresholds');
 
   // Outage, both modes, side by side.
   await page.getByRole('button', { name: 'Show fail closed vs fail open' }).click();
@@ -160,7 +276,7 @@ try {
   check((await page.getByTestId('findings-request').innerText()).includes('sidecar_http_502'), 'fail closed + 502: a harmless prompt is blocked and the 502 is shown');
   await page.getByRole('switch').uncheck();
   await page.getByTestId('fc-state').filter({ hasText: 'OFF' }).waitFor();
-  await sleep(500);
+  await page.waitForFunction(async () => (await (await fetch('/api/config')).json()).gateway.failClosed === false);
   await page.getByRole('button', { name: 'Run my text' }).click();
   await page.getByTestId('recorded').getByText('ALLOW', { exact: false }).waitFor();
   check((await page.getByTestId('findings-request').innerText()).includes('Fail Closed is off'), 'fail open + 502: the same prompt is allowed, unchecked');
@@ -213,7 +329,8 @@ try {
   check(/response/i.test(cap) && /BLOCK/.test(cap), `the last step matches the real run (blocked at the response): "${cap.slice(0, 110)}"`);
   check((await page.locator('.fbox.s-block').count()) === 1, 'the Decision box shows BLOCK');
   await shot('3-simulate-light');
-  await page.getByTestId('reset').click();
+  await page.getByTestId('menu-button').click();
+  await page.getByTestId('menu-sheet').getByRole('button', { name: 'Reset', exact: true }).click();
   await page.getByTestId('caption').filter({ hasText: 'Press Simulate' }).waitFor();
   check((await page.locator('.fbox.on').count()) === 0, 'Reset clears the highlight and the result');
 
@@ -221,17 +338,69 @@ try {
   await pick('Direct prompt injection');
   await page.getByRole('button', { name: 'Run scenario' }).click();
   await page.getByTestId('result').waitFor();
-  await page.getByTestId('theme-select').selectOption('dark');
+  await page.getByTestId('view-menu').click();
+  await page.getByTestId('view-theme-dark').click();
+  await page.getByTestId('view-font-L').click();
+  await page.reload();
+  await page.getByTestId('mode-badge').waitFor({ state: 'attached' });
+  await page.getByLabel('Prompt sent by the client').waitFor();
+  check(await page.getByTestId('view-font-L').count() === 0, 'View starts closed after reload');
+  await page.getByTestId('view-menu').click();
+  check(await page.getByTestId('view-font-L').getAttribute('aria-pressed') === 'true', 'large text persists across reload');
+  await page.keyboard.press('Escape');
+  await page.getByTestId('view-menu').click();
+  await page.getByTestId('view-font-M').click();
+  await page.getByTestId('view-theme-dark').click();
+  await page.keyboard.press('Escape');
   check((await page.evaluate(() => document.documentElement.dataset.theme)) === 'dark', 'theme toggles to dark');
+  await page.keyboard.press('Escape');
   await sleep(300);
   await shot('4-dark');
   await page.setViewportSize({ width: 390, height: 800 });
   await sleep(400);
-  check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'no horizontal page scroll at 390px (dark)');
+  await noOverflow('390px dark');
+  await headerFits('390px dark');
   await shot('5-phone-dark');
-  await page.getByTestId('theme-select').selectOption('light');
+  await phoneNavIsScoped();
+  await page.getByTestId('menu-button').click();
+  const sheet = page.getByTestId('menu-sheet');
+  check(await page.locator('[id]').evaluateAll((els) => new Set(els.map((e) => e.id)).size === els.length), 'compact sheet has no duplicate DOM IDs');
+  check(await sheet.getByRole('link', { name: 'Shelf', exact: true }).isVisible(), 'phone sheet shows the shelf link');
+  check(await sheet.getByText('In progress', { exact: true }).isVisible(), 'phone sheet reaches the non-empty Verify mark');
+  check(await sheet.getByRole('button', { name: 'Back to Customer Agent LAB' }).isVisible(), 'phone sheet reaches the header Back control');
+  check(await sheet.getByTestId('sheet-font-L').isVisible(), 'phone sheet carries the compact navigation tools');
+  await sheet.getByTestId('sheet-font-L').focus();
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await page.getByTestId('menu-sheet').waitFor({ state: 'detached' });
+  check(await page.getByTestId('menu-button').getAttribute('aria-expanded') === 'false', 'resizing to desktop dismisses the compact sheet');
+  check(await page.evaluate(() => document.activeElement === document.querySelector('#tab-demo')), 'resize from a focused sheet tool restores focus to the selected desktop tab');
+  check(await page.locator('header [role="tab"]:visible').count() === 2, 'desktop exposes exactly one visible copy of both destinations');
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.getByTestId('menu-button').click();
+  await sheet.getByRole('tab', { name: 'AIGuard data protection' }).waitFor();
+  await sheet.getByTestId('sheet-font-L').click();
+  check(await sheet.getByTestId('sheet-font-L').getAttribute('aria-pressed') === 'true', 'phone menu reaches text size');
+  await shot('5b-phone-menu-dark');
+  await page.keyboard.press('Escape');
+  check(await page.getByTestId('menu-sheet').count() === 0, 'Escape closes the phone menu');
+  check(await page.evaluate(() => document.activeElement?.dataset.testid === 'menu-button'), 'Escape restores focus to the phone Menu button');
+  await sheet.getByRole('tab', { name: 'AIGuard data protection' }).waitFor({ state: 'detached' });
+  await page.getByTestId('menu-button').click();
+  await sheet.getByRole('tab', { name: 'AIGuard data protection' }).click();
+  await page.getByTestId('numbers').waitFor();
+  await shot('5c-phone-data-light');
+  check(await page.getByTestId('menu-sheet').count() === 0, 'phone destination selection dismisses the sheet');
+  await page.getByTestId('menu-button').click();
+  await sheet.getByRole('tab', { name: 'Sidecar demo' }).click();
+  await page.getByLabel('Prompt sent by the client').waitFor();
+  check(await page.getByLabel('Prompt sent by the client').isVisible(), 'phone navigation restores the sidecar demo');
+  await page.getByTestId('menu-button').click();
+  await page.getByTestId('sheet-font-M').click();
+  await page.getByTestId('sheet-theme-light').click();
+  await page.keyboard.press('Escape');
   await sleep(300);
-  check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'no horizontal page scroll at 390px (light)');
+  await noOverflow('390px light');
+  await headerFits('390px light');
   await shot('6-phone-light');
   await page.setViewportSize({ width: 1360, height: 900 });
   await sleep(300);
@@ -285,13 +454,31 @@ try {
   check(refused.length >= 2, `the deliberate refusals are the only 4xx console messages (${refused.length})`);
   await page.setViewportSize({ width: 390, height: 800 });
   await sleep(400);
-  check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'no horizontal page scroll at 390px on the H2 tab');
+  await noOverflow('390px data protection');
+  await headerFits('390px data protection');
   await shot('8-h2-phone');
   await page.setViewportSize({ width: 1360, height: 900 });
   await sleep(300);
   await shot('9-h2');
   await page.getByTestId('tab-demo').click();
   check(await page.getByLabel('Prompt sent by the client').isVisible(), 'switching back to the first tab shows it again');
+
+  // Reduced-motion suppresses CSS motion without disturbing layout, navigation or keyboard dismissal.
+  const reduced = await browser.newPage({ viewport: { width: 390, height: 800 }, reducedMotion: 'reduce' });
+  const reducedErrors = [];
+  reduced.on('pageerror', (error) => reducedErrors.push(error.message));
+  await reduced.goto(`${base}/#demo`);
+  await reduced.getByTestId('mode-modal-ok').click();
+  check(await reduced.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches && getComputedStyle(document.querySelector('.fbox')).transitionDuration === '0s'), 'reduced-motion suppresses CSS transitions');
+  await reduced.getByTestId('menu-button').click();
+  await reduced.getByTestId('sheet-tab-h2').click();
+  await reduced.getByTestId('numbers').waitFor();
+  check(await reduced.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1 && document.querySelector('header.shell-bar').getBoundingClientRect().height <= 64), 'reduced-motion keeps compact data protection usable');
+  await reduced.getByTestId('menu-button').click();
+  await reduced.keyboard.press('Escape');
+  check(await reduced.getByTestId('menu-sheet').count() === 0 && await reduced.evaluate(() => document.activeElement?.dataset.testid === 'menu-button'), 'reduced-motion retains Escape and focus restoration');
+  check(reducedErrors.length === 0, `reduced-motion has no page errors ${JSON.stringify(reducedErrors)}`);
+  await reduced.close();
 
   check(external.length === 0, `no request left the origin ${JSON.stringify(external)}`);
   check(errors.length === 0, `no page or console errors ${JSON.stringify(errors)}`);

@@ -1,6 +1,6 @@
 // Opened from Customer Agent LAB: the strip and the header Back button show; nothing is preselected.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import React from "react";
 import fs from "node:fs";
 import path from "node:path";
@@ -49,7 +49,9 @@ describe("return link", () => {
     expect(document.querySelector("main").firstElementChild).toBe(note); // the bar first, then main opens with the strip
     expect(document.querySelector("header.shell-bar").compareDocumentPosition(document.querySelector("main")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(document.querySelector("header.shell-bar .top-menu button.return-link--header")).not.toBeNull();
-    expect(screen.getAllByRole("button", { name: /Back to Customer Agent LAB/ })).toHaveLength(2);
+    expect(within(document.querySelector("header .top-menu__extra")).getByRole("button", { name: "Back to Customer Agent LAB" })).toBeInTheDocument();
+    expect(within(document.querySelector("header .app-header-links--bar")).getByRole("button", { name: "Back to Customer Agent LAB" })).toBeInTheDocument();
+    expect(within(document.querySelector("main")).getByRole("button", { name: "Back to Customer Agent LAB" })).toBeInTheDocument();
   });
   it("?from=ai-demo-standalone: the strip names AI Demo Standalone; Back goes to /ai-demo-standalone/", () => {
     window.history.replaceState(null, "", "/?from=ai-demo-standalone&uc=UC-NHI2");

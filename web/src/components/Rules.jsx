@@ -68,7 +68,7 @@ export default function Rules({ resetKey }) {
       <label htmlFor="h2-toml">Paste rules (up to {MAX.toLocaleString("en-US")} characters, at most 20 rules in all)</label>
       <textarea id="h2-toml" dir="ltr" rows={9} maxLength={MAX} spellCheck={false} value={toml} onChange={(e) => setToml(e.target.value)} placeholder="[[rules]]" />
       <div className="row">
-        <button type="button" className="btn primary" onClick={paste} disabled={busy || !toml.trim()} data-testid="rules-paste">Add these rules</button>
+        <button type="button" className="btn" onClick={paste} disabled={busy || !toml.trim()} data-testid="rules-paste">Add these rules</button>
         <button type="button" className="btn" onClick={() => setToml(GOOD)} data-testid="rules-example">Load two example rules</button>
         <button type="button" className="btn" onClick={() => setToml(BAD)} data-testid="rules-example-bad">Load an example with one bad rule</button>
         <button type="button" className="btn" onClick={clear} disabled={busy || !custom.length} data-testid="rules-clear">Remove all my rules</button>
