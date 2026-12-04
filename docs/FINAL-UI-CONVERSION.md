@@ -35,9 +35,13 @@ Final repair evidence (2026-12-04): the focused App suite is **22/22**; the comp
 
 **APPROVED — `12b6149b0820aecc81f4eed276b3f01047b86f71`, no P0–P3 findings.** The independent reviewer examined the full `origin/main...HEAD` diff and surrounding implementation, then reran the complete 165-server + 105-web + 50-script test gate, 231-module build, doctor and 268-check production browser walk. It inspected fresh production captures, including desktop, large text, compact Menu, phone, dark/light, simulation and outage states, and compared the vendored canonical files byte-for-byte against `da1b968c1eb3b4824cc2a685fb261a6a5669a052`. Worktree and diff checks remained clean. Residual limits: bundled Chromium rather than other engines or a manual screen-reader audit; local Mock rather than Real or deployment. Approval is not merge or deployment authorization.
 
+## CI portability correction
+
+The first draft-PR run, `47430116608`, passed E2E, gitleaks and forbidden-strings but failed four canonical-byte assertions in build(26): the test received its portable `FINAL_UI_META` through no CI configuration and defaulted to a nonexistent developer path. The assertions correctly demanded the immutable `da1b968c` bytes. The workflow now checks out only the four required shared package trees at that exact commit, with credentials not persisted, and supplies the checkout through `FINAL_UI_META`. Reproducing CI's former explicit path fails the same 4/5 tests unchanged; supplying the exact canonical checkout passes 5/5, followed by the full 320-test gate and 231-module build. No application source, pinned file, assertion or shared source changed for this repair.
+
 ## Parked / pending
 
-- Exact-head independent review: **approved** as recorded above. Unmerged draft PR and fresh public CI: **pending**.
+- Exact-head independent review: **approved** as recorded above. The focused CI portability correction needs its own review; fresh public CI and owner visual acceptance remain **pending**.
 - Owner visual acceptance: **pending**. It is not merge authorization.
 - No merge, deployment, tenant/Real operation, recording, container/submodule change or shared-source edit is authorized or performed.
 
