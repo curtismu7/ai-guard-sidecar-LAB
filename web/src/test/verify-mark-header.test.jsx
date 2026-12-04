@@ -15,7 +15,7 @@ const mark = (status, label, extra = {}) => ({ status, label, note: "", updatedA
 let shelf; let shelfCalls;
 beforeEach(() => {
   shelfCalls = [];
-  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal("fetch", vi.fn(async (url, init = {}) => {
     const ok = (j) => ({ ok: true, status: 200, json: async () => j });
     if (url === "/api/shelf") { shelfCalls.push(init); return ok(shelf); }

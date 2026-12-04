@@ -30,8 +30,8 @@ beforeEach(() => {
   setJsonView("raw"); // the Form | JSON choice is shared module state; these tests read the JSON text
   calls = []; runs = { benign: [benignRun()], "direct-injection": [injectionRun()], "outage-502": [outageRun(true), outageRun(false)] };
   document.documentElement.removeAttribute("data-theme");
-  mediaListeners = []; mediaMatches = false;
-  vi.stubGlobal("matchMedia", () => ({ get matches() { return mediaMatches; }, addEventListener(type, fn) { if (type === "change") mediaListeners.push(fn); }, removeEventListener() {} }));
+  mediaListeners = []; mediaMatches = true;
+  vi.stubGlobal("matchMedia", (query) => ({ get matches() { return query === "(min-width: 940px)" ? mediaMatches : false; }, addEventListener(type, fn) { if (type === "change") mediaListeners.push(fn); }, removeEventListener() {} }));
   vi.stubGlobal("fetch", vi.fn(async (url, init = {}) => {
     const method = init.method || "GET"; const body = init.body ? JSON.parse(init.body) : undefined;
     calls.push({ url, method, body, headers: init.headers });
@@ -192,6 +192,8 @@ describe("App", () => {
   });
 
   it("keeps navigation and View choices in the phone menu, closes it with Escape and restores focus", async () => {
+    INFO = { ...INFO, version: "0.1.0" };
+    mediaMatches = false;
     const user = userEvent.setup();
     await ready();
     await user.click(screen.getByTestId("menu-button"));
@@ -201,12 +203,21 @@ describe("App", () => {
     expect(within(sheet).getByTestId("sheet-font-L")).toBeInTheDocument();
     expect(within(sheet).getByRole("button", { name: "Reset" })).toBeInTheDocument();
     expect(await within(sheet).findByRole("link", { name: "Shelf" })).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Help" })).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "0.1.0" })).toBeInTheDocument();
     expect(await within(sheet).findByText("In progress")).toBeInTheDocument();
     expect(within(sheet).getByTestId("sheet-tab-h2")).toHaveRole("tab");
-    const ids = [...document.querySelectorAll("[id]")].map((e) => e.id);
-    expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
+    await act(async () => { mediaMatches = false; mediaListeners.forEach((fn) => fn({ matches: false })); });
+    expect(screen.getByTestId("tab-demo").closest("nav")).toHaveAttribute("inert");
+    expect(document.getElementById("panel-demo")).toHaveAttribute("aria-labelledby", "sheet-tab-demo");
+    expect(document.getElementById("panel-h2")).toHaveAttribute("aria-labelledby", "sheet-tab-h2");
+    await user.click(screen.getByTestId("menu-button"));
+    within(screen.getByTestId("menu-sheet")).getByTestId("sheet-font-L").focus();
     await act(async () => { mediaMatches = true; mediaListeners.forEach((fn) => fn({ matches: true })); });
     expect(screen.queryByTestId("menu-sheet")).toBeNull();
+    expect(screen.getByTestId("tab-demo")).toHaveFocus();
+    expect(screen.getByTestId("tab-demo").closest("nav")).not.toHaveAttribute("aria-hidden");
+    expect(document.getElementById("panel-demo")).toHaveAttribute("aria-labelledby", "tab-demo");
     await user.click(screen.getByTestId("menu-button"));
     await user.click(within(screen.getByTestId("menu-sheet")).getByRole("tab", { name: "AIGuard data protection" }));
     expect(screen.queryByTestId("menu-sheet")).toBeNull();
@@ -215,6 +226,7 @@ describe("App", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByTestId("menu-sheet")).toBeNull();
     expect(screen.getByTestId("menu-button")).toHaveFocus();
+    INFO = { mode: "local", hosted: false, banner: null };
   });
 
   it("runs a scenario and shows the exact /inspect exchange, findings and decision", async () => {

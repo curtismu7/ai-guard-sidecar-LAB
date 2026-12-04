@@ -1,13 +1,14 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import VerifyMark, { VerifyBadge } from "./components/VerifyMark.jsx";
 // Opened from Customer Agent LAB (UC-LEARN11 routes here): strip + header Back only; no scenario or vertical is preselected.
 import ReturnLink from "./return-link/ReturnLink.jsx";
+import { returnLinkFor } from "./return-link/returnTargets.js";
 import * as api from "./lib/api.js";
 import { buildSteps } from "./lib/model.js";
 import { Demo, StandIn, Unverified } from "./components/Badges.jsx";
 import Story from "./components/Story.jsx";
 import { setPresenter, initPresenter, presenterOn } from "./presenter.js";
-import CompactTopMenu from "./components/CompactTopMenu.jsx";
+import CompactTopMenu, { CompactNavigationContext, desktopNavigation } from "./components/CompactTopMenu.jsx";
 import { applyFontSize } from "./top-menu/TopMenu.jsx";
 import Diagram from "./components/Diagram.jsx";
 import Exchange from "./components/Exchange.jsx";
@@ -44,11 +45,15 @@ const FONT_KEY = "ai-guard-font";
 const readFont = () => { try { return ["S", "M", "L"].includes(localStorage.getItem(FONT_KEY)) ? localStorage.getItem(FONT_KEY) : "M"; } catch { return "M"; } };
 
 function AppLinks({ shelf }) {
-  return <span className="app-header-links--bar"><ReturnLink app="ai-guard-sidecar" variant="header" /><VerifyBadge mark={shelf?.demos?.find((demo) => demo.id === "ai-guard-sidecar")?.verification} note={false} /></span>;
+  const mark = shelf?.demos?.find((demo) => demo.id === "ai-guard-sidecar")?.verification;
+  let back;
+  try { back = returnLinkFor("ai-guard-sidecar"); } catch { /* no hand-off: no Return */ }
+  return <span className="app-header-links--bar">{back && <button type="button" className="return-link return-link--header sheet-return" onClick={() => window.location.assign(back.href)} title={`Back to ${back.label} (use case ${back.uc})`}><span aria-hidden="true">← </span>Back to {back.label}</button>}{mark && <span className="sheet-verify" title={mark.note || mark.label}><VerifyBadge mark={mark} note={false} /></span>}</span>;
 }
 
 function Navigation({ tab, onSelect }) {
   const root = useRef(null);
+  const compactHeader = useContext(CompactNavigationContext);
   const [compact, setCompact] = useState(false);
   useLayoutEffect(() => { setCompact(Boolean(root.current?.closest(".sheet"))); }, []);
   const choose = (next) => { onSelect(next); /* The wrapper closes the phone copy after selection. */ };
@@ -60,10 +65,11 @@ function Navigation({ tab, onSelect }) {
     choose(TABS[next][0]);
     event.currentTarget.parentElement.querySelectorAll('[role="tab"]')[next]?.focus();
   };
-  return <nav ref={root} className={compact ? "shell-bar__nav sheet-views" : "shell-bar__nav"} aria-label="Views">
+  const desktopHidden = !compact && !compactHeader;
+  return <nav ref={root} className={compact ? "shell-bar__nav sheet-views" : "shell-bar__nav"} aria-label="Views" aria-hidden={desktopHidden ? true : undefined} inert={desktopHidden ? "" : undefined}>
     <div role="tablist" aria-label="Views">
-    {TABS.map(([id, label]) => <a key={id} href={`#${id}`} id={`${compact ? "sheet-" : ""}tab-${id}`} data-testid={`${compact ? "sheet-" : ""}tab-${id}`} role="tab" aria-selected={tab === id} aria-controls={`panel-${id}`} aria-current={tab === id ? "page" : undefined} tabIndex={compact || tab === id ? 0 : -1}
-      onClick={(event) => { if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return; event.preventDefault(); choose(id); }} onKeyDown={(event) => onKeyDown(event, id)}>{label}</a>)}
+    {TABS.map(([id, label]) => <a key={id} href={`#${id}`} id={`${compact ? "sheet-" : ""}tab-${id}`} data-testid={`${compact ? "sheet-" : ""}tab-${id}`} role="tab" aria-selected={tab === id} aria-controls={`panel-${id}`} aria-current={tab === id ? "page" : undefined} tabIndex={compact || tab === id ? 0 : -1} aria-label={label}
+      onClick={(event) => { if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return; event.preventDefault(); choose(id); }} onKeyDown={(event) => onKeyDown(event, id)}>{id === "h2" && !compact && <span className="nav-full-label" aria-hidden="true">{label}</span>}<span className={id === "h2" && !compact ? "nav-short-label" : undefined} aria-hidden={id === "h2" && !compact ? true : undefined}>{id === "h2" && !compact ? "Protection" : label}</span></a>)}
   </div></nav>;
 }
 
@@ -87,7 +93,15 @@ export default function App() {
   const [error, setError] = useState("");
   const [info, setInfo] = useState(null);
   const [tab, setTab] = useState(() => { try { return window.location.hash === "#h2" ? "h2" : "demo"; } catch { return "demo"; } });
+  const [desktopNavigationVisible, setDesktopNavigationVisible] = useState(desktopNavigation);
   useEffect(() => { applyFontSize(fontSize); try { localStorage.setItem(FONT_KEY, fontSize); } catch { /* storage blocked */ } }, [fontSize]);
+  useLayoutEffect(() => {
+    const media = window.matchMedia("(min-width: 940px)");
+    const update = () => setDesktopNavigationVisible(media.matches);
+    media.addEventListener("change", update);
+    update();
+    return () => media.removeEventListener("change", update);
+  }, []);
   useEffect(() => { try { window.history.replaceState(null, "", `#${tab}`); } catch { /* local state is enough */ } }, [tab]);
   // Private keys made in the H2 tab live here, in memory only, so switching tabs does not lose them. Never sent, stored or logged.
   const [keyring, setKeyring] = useState([]);
@@ -207,9 +221,10 @@ export default function App() {
     <>
       <a className="skip" href="#main">Skip to content</a>
       <header className="shell-bar">
-        <span className="shell-brand">
+        <span className="shell-brand" title="AI Guard Sidecar">
           <span className="shell-logo" aria-hidden="true">AG</span>
           <span className="shell-name">AI Guard Sidecar</span>
+          <span className="shell-short-name">AI Guard</span>
           {info?.source === "real"
             ? <span className="shell-badge shell-badge--real" data-testid="source-badge">Real<span className="sr-only">: calls go to the configured sidecar</span></span>
             : <span className="shell-badge" data-testid="source-badge">Mock<span className="sr-only">: in-process stand-in sidecar, nothing real is contacted</span></span>}
@@ -238,7 +253,7 @@ export default function App() {
         <span className="badges page-provenance" aria-label="Demo and detector disclosure"><Demo /><StandIn /><Unverified /></span>
         <h1 className="sr-only">{tab === "h2" ? "AIGuard data protection" : "AI Guard Sidecar demo"}</h1>
         <p role="note" className="release-banner" data-testid="release-banner">{RELEASE_BANNER}</p>
-        <section id="panel-demo" role="tabpanel" aria-labelledby="tab-demo" hidden={tab !== "demo"}>
+        <section id="panel-demo" role="tabpanel" aria-labelledby={`${desktopNavigationVisible ? "" : "sheet-"}tab-demo`} hidden={tab !== "demo"}>
         <ErrorBoundary resetKey={`${tab}-demo`}>
         <p className="lede">How an external guardrail sidecar plugs into an agent gateway. A mock gateway sends text to a stand-in sidecar over loopback HTTP and applies its answer. Pick a scenario, press Simulate, then change the thresholds or break the sidecar.</p>
         <Story />
@@ -321,7 +336,7 @@ export default function App() {
         <footer className="foot">Demo only. Loopback only. No model, no network. The /inspect contract and gateway behaviour are as understood from the demo environment, UNVERIFIED against product documentation, and nothing here says anything about real product detection quality, defaults or licensing.</footer>
         </ErrorBoundary>
         </section>
-        <section id="panel-h2" role="tabpanel" aria-labelledby="tab-h2" hidden={tab !== "h2"}>
+        <section id="panel-h2" role="tabpanel" aria-labelledby={`${desktopNavigationVisible ? "" : "sheet-"}tab-h2`} hidden={tab !== "h2"}>
           {tab === "h2" && (
             <ErrorBoundary resetKey={`${tab}-h2`}>
               <H2Tab config={config} onPiiKinds={onPiiKinds} onSecretsRail={onSecretsRail} thresholds={thresholds} failClosed={failClosed} keyring={keyring} setKeyring={setKeyring} resetKey={resetKey} onRan={refreshDecisions} />
