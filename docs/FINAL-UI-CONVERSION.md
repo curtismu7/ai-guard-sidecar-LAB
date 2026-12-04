@@ -5,7 +5,7 @@ Standard: `docs/specs/2026-11-29-final-ui-standard.md` in AI-DEMO-Standalone; ca
 
 Classification: agent run **none** · business story **no** · Story overlay **no** (the existing four-step story strip remains) · take **no**.
 
-State at the end: **IN PROGRESS — corrected production browser evidence and complete local gates collected; independent exact-head review, draft publication, fresh CI and owner visual acceptance pending.** This file is not merge authorization.
+State at the end: **IN PROGRESS — independent review approved the exact implementation head; draft publication, fresh CI and owner visual acceptance pending.** This file is not merge authorization.
 
 - [x] **2 — Palette and shared packages.** TopMenu, ModeModal, JsonPane, floating-dialog and `standalone-ui.css` are canonical bytes from `da1b968c`; no shared source was edited. Package hashes were regenerated. `web/src/test/shared-vendoring.pin.test.js` compares all five HashLedger packages and the standalone sheet against that immutable commit: **5/5 passed**. Canonical meta `check-pins.sh` passes return-link, top-menu, mode-modal and floating-dialog. No unused Json.jsx or other shared module was added.
 - [x] **3 — Header.** The pinned TopMenu supplies neutral Mock/Real, Present, Talk track, Help, Reset, View/theme/text-size and version. A small app-owned CompactTopMenu integrates both destination tabs and preserves Escape/outside/selection dismissal and focus restoration. Desktop Return/Verify remain native extras, Shelf uses native `shelfUrl`, and each is also reachable in the compact sheet. The same app-owned shelf payload supplies its presentational `VerifyBadge` there. Each repeated navigation instance uses its React placement to assign unique desktop/sheet IDs; no React-owned sheet DOM is mutated and pinned sources remain untouched. One View menu persists theme and text size across reload. Desktop, compact/tablet and phone layouts retain every destination and tool, including skip-link identity check, resize dismissal and Escape/selection focus restoration; measured no-overlap/no-overflow checks pass at 1360, 1100, 940, 939, 900, 768, 600, 390 and 375px, including large text at 1600, 1360, 1100 and 940px.
@@ -33,11 +33,11 @@ Final repair evidence (2026-12-04): the focused App suite is **22/22**; the comp
 
 ## Independent exact-head review
 
-**PENDING.** The reviewer will receive the exact committed head and full diff, not a prose summary. Draft publication and fresh CI follow; this section will be updated only with actual review evidence.
+**APPROVED — `12b6149b0820aecc81f4eed276b3f01047b86f71`, no P0–P3 findings.** The independent reviewer examined the full `origin/main...HEAD` diff and surrounding implementation, then reran the complete 165-server + 105-web + 50-script test gate, 231-module build, doctor and 268-check production browser walk. It inspected fresh production captures, including desktop, large text, compact Menu, phone, dark/light, simulation and outage states, and compared the vendored canonical files byte-for-byte against `da1b968c1eb3b4824cc2a685fb261a6a5669a052`. Worktree and diff checks remained clean. Residual limits: bundled Chromium rather than other engines or a manual screen-reader audit; local Mock rather than Real or deployment. Approval is not merge or deployment authorization.
 
 ## Parked / pending
 
-- Exact-head independent review, unmerged draft PR and fresh public CI: **pending**. The final combined gate and reduced-motion browser coverage are complete as recorded above.
+- Exact-head independent review: **approved** as recorded above. Unmerged draft PR and fresh public CI: **pending**.
 - Owner visual acceptance: **pending**. It is not merge authorization.
 - No merge, deployment, tenant/Real operation, recording, container/submodule change or shared-source edit is authorized or performed.
 
