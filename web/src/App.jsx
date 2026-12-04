@@ -8,7 +8,7 @@ import { buildSteps } from "./lib/model.js";
 import { Demo, StandIn, Unverified } from "./components/Badges.jsx";
 import Story from "./components/Story.jsx";
 import { setPresenter, initPresenter, presenterOn } from "./presenter.js";
-import CompactTopMenu, { CompactNavigationContext, desktopNavigation } from "./components/CompactTopMenu.jsx";
+import CompactTopMenu, { CompactNavigationContext } from "./components/CompactTopMenu.jsx";
 import { applyFontSize } from "./top-menu/TopMenu.jsx";
 import Diagram from "./components/Diagram.jsx";
 import Exchange from "./components/Exchange.jsx";
@@ -93,15 +93,7 @@ export default function App() {
   const [error, setError] = useState("");
   const [info, setInfo] = useState(null);
   const [tab, setTab] = useState(() => { try { return window.location.hash === "#h2" ? "h2" : "demo"; } catch { return "demo"; } });
-  const [desktopNavigationVisible, setDesktopNavigationVisible] = useState(desktopNavigation);
   useEffect(() => { applyFontSize(fontSize); try { localStorage.setItem(FONT_KEY, fontSize); } catch { /* storage blocked */ } }, [fontSize]);
-  useLayoutEffect(() => {
-    const media = window.matchMedia("(min-width: 940px)");
-    const update = () => setDesktopNavigationVisible(media.matches);
-    media.addEventListener("change", update);
-    update();
-    return () => media.removeEventListener("change", update);
-  }, []);
   useEffect(() => { try { window.history.replaceState(null, "", `#${tab}`); } catch { /* local state is enough */ } }, [tab]);
   // Private keys made in the H2 tab live here, in memory only, so switching tabs does not lose them. Never sent, stored or logged.
   const [keyring, setKeyring] = useState([]);
@@ -253,7 +245,9 @@ export default function App() {
         <span className="badges page-provenance" aria-label="Demo and detector disclosure"><Demo /><StandIn /><Unverified /></span>
         <h1 className="sr-only">{tab === "h2" ? "AIGuard data protection" : "AI Guard Sidecar demo"}</h1>
         <p role="note" className="release-banner" data-testid="release-banner">{RELEASE_BANNER}</p>
-        <section id="panel-demo" role="tabpanel" aria-labelledby={`${desktopNavigationVisible ? "" : "sheet-"}tab-demo`} hidden={tab !== "demo"}>
+        <section id="panel-demo" role="tabpanel" aria-labelledby="panel-demo-label" hidden={tab !== "demo"}>
+        {/* Referenced visually hidden text remains mounted after the optional sheet closes. */}
+        <span id="panel-demo-label" aria-hidden="true" className="sr-only">Sidecar demo</span>
         <ErrorBoundary resetKey={`${tab}-demo`}>
         <p className="lede">How an external guardrail sidecar plugs into an agent gateway. A mock gateway sends text to a stand-in sidecar over loopback HTTP and applies its answer. Pick a scenario, press Simulate, then change the thresholds or break the sidecar.</p>
         <Story />
@@ -336,7 +330,8 @@ export default function App() {
         <footer className="foot">Demo only. Loopback only. No model, no network. The /inspect contract and gateway behaviour are as understood from the demo environment, UNVERIFIED against product documentation, and nothing here says anything about real product detection quality, defaults or licensing.</footer>
         </ErrorBoundary>
         </section>
-        <section id="panel-h2" role="tabpanel" aria-labelledby={`${desktopNavigationVisible ? "" : "sheet-"}tab-h2`} hidden={tab !== "h2"}>
+        <section id="panel-h2" role="tabpanel" aria-labelledby="panel-h2-label" hidden={tab !== "h2"}>
+          <span id="panel-h2-label" aria-hidden="true" className="sr-only">AIGuard data protection</span>
           {tab === "h2" && (
             <ErrorBoundary resetKey={`${tab}-h2`}>
               <H2Tab config={config} onPiiKinds={onPiiKinds} onSecretsRail={onSecretsRail} thresholds={thresholds} failClosed={failClosed} keyring={keyring} setKeyring={setKeyring} resetKey={resetKey} onRan={refreshDecisions} />

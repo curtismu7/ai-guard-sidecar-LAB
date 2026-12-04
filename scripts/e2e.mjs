@@ -112,13 +112,26 @@ try {
   await page.locator('label.pick').first().waitFor();
   await noOverflow('1360px initial desktop');
   await headerFits('1360px initial desktop');
-  check(await page.locator('#panel-demo').getAttribute('aria-labelledby') === 'tab-demo', 'desktop panel is labelled by its visible tab');
+  check(await page.getByRole('tabpanel', { name: 'Sidecar demo', includeHidden: true }).getAttribute('aria-labelledby') === 'panel-demo-label', 'desktop panel retains its persistent accessible label');
   await page.setViewportSize({ width: 939, height: 900 });
   await waitForHeader();
-  check(await page.locator('#panel-demo').getAttribute('aria-labelledby') === 'sheet-tab-demo', 'compact panel is labelled by its visible sheet tab');
+  const panelLabelsResolve = () => page.locator('[role="tabpanel"]').evaluateAll((panels) => panels.every((panel) => {
+    const label = document.getElementById(panel.getAttribute('aria-labelledby'));
+    return label && label.textContent.trim().length > 0;
+  }));
+  await page.locator('#panel-demo[aria-labelledby="panel-demo-label"]').waitFor();
+  check(await page.getByRole('tabpanel', { name: 'Sidecar demo', includeHidden: true }).getAttribute('id') === 'panel-demo' && await panelLabelsResolve(), 'closed compact panels retain their accessible names');
+  check(await page.locator('#panel-h2').getAttribute('aria-labelledby') === 'panel-h2-label' && await page.locator('#panel-h2-label').textContent() === 'AIGuard data protection', 'closed compact data-protection panel retains its persistent label');
+  check(new Set(await page.locator('[id]').evaluateAll((elements) => elements.map((element) => element.id))).size === await page.locator('[id]').count(), 'compact panel labels introduce no duplicate IDs');
+  await page.getByTestId('menu-button').click();
+  await page.locator('#panel-demo[aria-labelledby="panel-demo-label"]').waitFor();
+  check(await panelLabelsResolve() && await page.locator('#panel-demo').getAttribute('aria-labelledby') === 'panel-demo-label', 'open compact panel retains its persistent label');
+  await page.keyboard.press('Escape');
+  await page.locator('#panel-demo[aria-labelledby="panel-demo-label"]').waitFor();
+  check(await page.getByRole('tabpanel', { name: 'Sidecar demo', includeHidden: true }).getAttribute('id') === 'panel-demo' && await panelLabelsResolve(), 'compact panel retains its accessible name after sheet dismissal');
   await page.setViewportSize({ width: 940, height: 900 });
   await waitForHeader();
-  check(await page.locator('#panel-demo').getAttribute('aria-labelledby') === 'tab-demo', '940px panel is labelled by the restored desktop tab');
+  check(await page.getByRole('tabpanel', { name: 'Sidecar demo', includeHidden: true }).getAttribute('aria-labelledby') === 'panel-demo-label', '940px panel retains its accessible name beside the restored desktop tab');
   for (const width of [1360, 1100, 940, 939, 900, 768, 600, 390, 375]) {
     await page.setViewportSize({ width, height: 800 });
     await noOverflow(`${width}px initial demo`);
@@ -449,6 +462,23 @@ try {
   await shot('9-h2');
   await page.getByTestId('tab-demo').click();
   check(await page.getByLabel('Prompt sent by the client').isVisible(), 'switching back to the first tab shows it again');
+
+  // Reduced-motion suppresses CSS motion without disturbing layout, navigation or keyboard dismissal.
+  const reduced = await browser.newPage({ viewport: { width: 390, height: 800 }, reducedMotion: 'reduce' });
+  const reducedErrors = [];
+  reduced.on('pageerror', (error) => reducedErrors.push(error.message));
+  await reduced.goto(`${base}/#demo`);
+  await reduced.getByTestId('mode-modal-ok').click();
+  check(await reduced.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches && getComputedStyle(document.querySelector('.fbox')).transitionDuration === '0s'), 'reduced-motion suppresses CSS transitions');
+  await reduced.getByTestId('menu-button').click();
+  await reduced.getByTestId('sheet-tab-h2').click();
+  await reduced.getByTestId('numbers').waitFor();
+  check(await reduced.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1 && document.querySelector('header.shell-bar').getBoundingClientRect().height <= 64), 'reduced-motion keeps compact data protection usable');
+  await reduced.getByTestId('menu-button').click();
+  await reduced.keyboard.press('Escape');
+  check(await reduced.getByTestId('menu-sheet').count() === 0 && await reduced.evaluate(() => document.activeElement?.dataset.testid === 'menu-button'), 'reduced-motion retains Escape and focus restoration');
+  check(reducedErrors.length === 0, `reduced-motion has no page errors ${JSON.stringify(reducedErrors)}`);
+  await reduced.close();
 
   check(external.length === 0, `no request left the origin ${JSON.stringify(external)}`);
   check(errors.length === 0, `no page or console errors ${JSON.stringify(errors)}`);
